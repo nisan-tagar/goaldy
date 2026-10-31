@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea
+    url: https://github.com/nisan-tagar/goaldy/discussions
+    about: Ask, propose, or show what you built. Bugs go in an issue.
+  - name: Security report
+    url: https://github.com/nisan-tagar/goaldy/security/advisories/new
+    about: Report a vulnerability privately. Please do not open a public issue for it.

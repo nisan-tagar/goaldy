@@ -1,0 +1,53 @@
+name: Bug
+description: Something Goaldy did that it should not have, or did not do that it should.
+labels: [app]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Before you write: **no personal data**. No account names, balances, transactions, bank names tied to you, or anything from your ledger. A made-up example with the same shape is perfect.
+  - type: input
+    id: version
+    attributes:
+      label: Goaldy version
+      description: Settings › About, or `docker compose logs goaldy | head`.
+      placeholder: v11.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Reports › Net worth
+        2. Change the range to 1Y
+        3. …
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste the relevant lines from `docker compose logs goaldy`. Redact anything personal first; screenshots of a real ledger are personal data.
+      render: text
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it runs
+      options:
+        - Docker on a server or NAS
+        - Docker on a laptop
+        - The public demo
+        - Somewhere else (say where below)
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This report contains no personal or financial data of mine or anyone else's.
+          required: true

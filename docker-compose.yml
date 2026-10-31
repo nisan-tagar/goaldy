@@ -1,0 +1,23 @@
+services:
+  goaldy:
+    # A released image. Pin a version (ghcr.io/nisan-tagar/goaldy:v11.0.0) once
+    # you have one you like; the Releases page lists them.
+    image: ghcr.io/nisan-tagar/goaldy:latest
+    # "3000:3000" is right for a LAN or a laptop. If this machine is reachable
+    # from the internet, use "127.0.0.1:3000:3000" and put a reverse proxy that
+    # terminates TLS in front of it; see docs/quickstart.md.
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      # Optional. A 32-byte key, base64, that encrypts two-factor secrets at
+      # rest. Without it, enabling two-factor authentication is refused:
+      #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+    volumes:
+      - goaldy-data:/data
+    restart: unless-stopped
+
+volumes:
+  goaldy-data:
+    driver: local

@@ -1,0 +1,32 @@
+name: Privacy scan
+
+# Scans every file in the tree for the owner's personal tokens, so that nothing
+# personal ever lands in this public repo. The list itself is never in the repo:
+# it is the PRIVACY_DENYLIST secret, one token per line, written to a temporary
+# file for the run. Without the secret the scan has nothing to look for and the
+# job warns instead of passing silently.
+on:
+  push:
+  pull_request:
+
+jobs:
+  privacy-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Write the denylist
+        env:
+          LIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: |
+          if [ -z "$LIST" ]; then
+            echo "::warning::PRIVACY_DENYLIST is not set; the scan has nothing to look for."
+          fi
+          printf '%s\n' "$LIST" > "$RUNNER_TEMP/privacy-denylist.txt"
+      - name: Scan
+        env:
+          GOALDY_PRIVACY_DENYLIST: ${{ runner.temp }}/privacy-denylist.txt
+        run: npx --yes tsx@4.19.2 scripts/privacy-scan.mts

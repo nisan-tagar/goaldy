@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goaldy — the private household balance sheet</title>
+  <meta name="description" content="Goaldy is the private household balance sheet that tells you whether the decision you are about to make actually works, across every currency, account and asset you own. Free to self-host.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="Goaldy — the private household balance sheet">
+  <meta property="og:description" content="Whether the decision you are about to make actually works, across every currency, account and asset you own. Free to self-host.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://nisan-tagar.github.io/goaldy/">
+  <meta property="og:image" content="https://nisan-tagar.github.io/goaldy/img/net-worth.webp">
+  <link rel="icon" href="favicon-32x32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    /* The app's palette (apps/web/lib/theme/palette.ts), light and dark. */
+    :root {
+      --indigo: #283593; --indigo-m: #3949AB; --indigo-l: #EEF2FF; --indigo-fill: rgba(40, 53, 147, 0.10);
+      --gold: #F9A825; --gold-ink: #8B5704;
+      --bg: #F4F7F6; --sunken: #F7F9F8; --surface: #FFFFFF; --hover: #F4F7F6;
+      --border: #E8ECEF; --border2: #D0D5DD; --grid: #EEF0F2;
+      --t1: #212121; --t2: #4A5568; --t3: #686E6D;
+      --on-fill: #FFFFFF;
+      --fam-cash: #3949AB; --fam-inv: #00796B; --fam-ret: #6D4C9F; --fam-prop: #8D6E63; --fam-debt: #546E7A;
+      --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 12px 32px rgba(16, 24, 40, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --indigo: #8C9EFF; --indigo-m: #A3B1FF; --indigo-l: #252D52; --indigo-fill: rgba(140, 158, 255, 0.16);
+        --gold: #F2C14E; --gold-ink: #F5C451;
+        --bg: #0E1220; --sunken: #121729; --surface: #161B2E; --hover: #1E2440;
+        --border: #262D47; --border2: #353D5C; --grid: #222944;
+        --t1: #E6E8EF; --t2: #B3B9CB; --t3: #8D94AA;
+        --on-fill: #0E1220;
+        --shadow: 0 1px 2px rgba(4, 6, 14, 0.4), 0 12px 32px rgba(4, 6, 14, 0.5);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--t1);
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 17px; line-height: 1.55; overflow-x: hidden;
+    }
+    a { color: var(--indigo); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    img { display: block; max-width: 100%; height: auto; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    h1, h2, h3 { margin: 0; letter-spacing: -0.02em; line-height: 1.15; }
+    h1 { font-size: clamp(28px, 4.2vw, 46px); font-weight: 800; }
+    h2 { font-size: clamp(24px, 3vw, 34px); font-weight: 800; }
+    h3 { font-size: 17px; font-weight: 700; }
+    p { margin: 0; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+    .feature > *, .two > *, .grid > *, .tiles > *, .panel, figure { min-width: 0; }
+    @media (min-width: 768px) { .wrap { padding: 0 32px; } }
+
+    /* Sections alternate the app background and surface; there is no dark hero. */
+    section { padding: 56px 0; }
+    section.surface { background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    @media (min-width: 768px) { section { padding: 88px 0; } }
+    .lead { color: var(--t2); font-size: clamp(17px, 1.6vw, 20px); max-width: 60ch; margin-top: 14px; }
+    .eyebrow { color: var(--indigo); font-weight: 700; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 12px; }
+
+    /* Nav */
+    .nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+    .nav .wrap { display: flex; align-items: center; justify-content: space-between; min-height: 60px; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--t1); font-weight: 800; font-size: 19px; letter-spacing: -0.02em; min-height: 44px; }
+    .brand img { width: 28px; height: 28px; }
+    .nav ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; }
+    .nav li a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; font-weight: 600; font-size: 15px; color: var(--t2); white-space: nowrap; }
+    .nav li a:hover { background: var(--hover); color: var(--t1); text-decoration: none; }
+    @media (max-width: 480px) { .nav li a { padding: 0 7px; font-size: 14px; } .nav ul { gap: 0; } .brand { font-size: 17px; gap: 8px; } }
+
+    /* Buttons: every call to action is indigo. Gold marks an achievement only. */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 12px; font-weight: 700; font-size: 16px; border: 1px solid transparent; cursor: pointer; }
+    .btn-primary { background: var(--indigo); color: var(--on-fill); }
+    .btn-primary:hover { background: var(--indigo-m); text-decoration: none; }
+    .btn-secondary { background: var(--surface); color: var(--indigo); border-color: var(--border2); }
+    .btn-secondary:hover { background: var(--hover); text-decoration: none; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; align-items: center; }
+    .caption { color: var(--t3); font-size: 14px; margin-top: 12px; }
+
+    /* Hero */
+    .hero { padding: 56px 0 40px; }
+    @media (min-width: 768px) { .hero { padding: 96px 0 56px; } }
+    .hero h1 { max-width: 24ch; }
+    .hero .lead { max-width: 56ch; }
+
+    /* Screenshots */
+    figure { margin: 0; }
+    .shot { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); background: var(--surface); }
+    .shot img { width: 100%; }
+    figcaption { color: var(--t3); font-size: 14px; margin-top: 10px; }
+    .hero figure { margin-top: 40px; }
+
+    /* Two-column feature blocks */
+    .feature { display: grid; gap: 28px; align-items: center; }
+    @media (min-width: 900px) { .feature { grid-template-columns: 5fr 7fr; gap: 56px; } .feature.flip > .text { order: 2; } }
+    .points { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 14px; }
+    .points li { display: grid; grid-template-columns: 10px 1fr; gap: 12px; color: var(--t2); }
+    .points li::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--indigo); margin-top: 8px; }
+    .points b { color: var(--t1); font-weight: 700; }
+
+    /* The refusal rule */
+    .tiles { display: grid; gap: 14px; margin-top: 32px; }
+    @media (min-width: 768px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+    .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .tile .name { color: var(--t3); font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+    .tile .dash { font-size: 40px; font-weight: 800; color: var(--t1); line-height: 1.1; margin: 6px 0 8px; }
+    .tile .fix { color: var(--t2); font-size: 15px; }
+    .tile .fix a { font-weight: 600; }
+
+    /* Phone frame for the Hebrew shot */
+    .phone { width: min(300px, 100%); margin: 0 auto; border: 1px solid var(--border2); border-radius: 28px; padding: 10px; background: var(--surface); box-shadow: var(--shadow); }
+    .phone img { border-radius: 20px; }
+
+    /* Your data stays yours */
+    .grid { display: grid; gap: 14px; margin-top: 32px; }
+    @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 1000px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+    .card { background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .card p { color: var(--t2); font-size: 15px; margin-top: 6px; }
+    .terms { margin-top: 32px; border: 1px solid var(--border2); border-radius: 14px; padding: 20px 22px; background: var(--sunken); color: var(--t2); font-size: 15px; }
+    .terms b { color: var(--t1); }
+
+    /* Try it or run it */
+    .two { display: grid; gap: 18px; margin-top: 32px; }
+    @media (min-width: 900px) { .two { grid-template-columns: 1fr 1fr; } }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 14px; }
+    .panel h3 { font-size: 20px; }
+    .panel p { color: var(--t2); font-size: 15px; }
+    pre { margin: 0; background: var(--sunken); border: 1px solid var(--border); border-radius: 12px; padding: 16px; font-size: 13.5px; line-height: 1.6; overflow-x: auto; color: var(--t1); }
+    pre .c { color: var(--t3); }
+    .waitlist { color: var(--t2); font-size: 15px; margin-top: 6px; }
+
+    footer { padding: 36px 0 48px; color: var(--t3); font-size: 14px; }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; justify-content: space-between; }
+    footer ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+    footer li a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-weight: 600; }
+  </style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Goaldy"><img src="logo.png" alt="" width="28" height="28">Goaldy</a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="https://goaldy-latest-1.onrender.com">Live demo</a></li>
+        <li><a href="#run">Quickstart</a></li>
+        <li><a href="https://github.com/nisan-tagar/goaldy/issues">Issues</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="wrap">
+      <h1>The private household balance sheet that tells you whether the decision you are about to make actually works.</h1>
+      <p class="lead">Across every currency, account and asset you own: the flat, the pension, the study fund, the foreign brokerage and the mortgage's true balance owed, not only what a bank feed can see.</p>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="https://goaldy-latest-1.onrender.com">See it on real data</a>
+        <a class="btn btn-secondary" href="#run">Self-host it</a>
+      </div>
+      <p class="caption">The demo is read-only and runs on a free host that sleeps, so the first visit takes about 40 seconds to wake. Sign in as demo@goaldy.app with the password demo.</p>
+      <figure>
+        <div class="shot"><img src="img/net-worth.webp" alt="The Net worth report: net worth over time with assets and liabilities, and the sentence saying how many accounts it was computed from and at which exchange rates." width="1600" height="964" loading="eager"></div>
+        <figcaption>Every screenshot on this page is the demo household, a hand-written ledger.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="surface" id="net-worth">
+    <div class="wrap feature">
+      <div class="text">
+        <p class="eyebrow">Net worth</p>
+        <h2>What you own and owe, with its sources showing</h2>
+        <p class="lead">A balance sheet is only useful if you can see what it is made of.</p>
+        <ul class="points">
+          <li><span><b>Composition.</b> Cash, investments, retirement, property and debt, each account in its own currency and in your base currency.</span></li>
+          <li><span><b>What moved.</b> The change over a month, a quarter or a year broken down by class, closing at the total.</span></li>
+          <li><span><b>Provenance.</b> Every figure says what it was computed from, how fresh each balance is, and which account was left out.</span></li>
+          <li><span><b>Property equity.</b> A home is its value as of a date minus the balance owed on its mortgage; both are recorded, neither is guessed.</span></li>
+        </ul>
+      </div>
+      <figure>
+        <div class="shot"><img src="img/accounts.webp" alt="The Accounts page: net worth, assets and liabilities, a composition bar by class, and every account with its balance, base value, 30-day change, trend and how fresh it is." width="1600" height="964" loading="lazy"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="refusal">
+    <div class="wrap">
+      <p class="eyebrow">The rule</p>
+      <h2>A figure the data cannot support is not printed</h2>
+      <p class="lead">It shows its name, a dash and what would fix it. Never a plausible number, never a blank. These are the app's own words.</p>
+      <div class="tiles">
+        <div class="tile"><div class="name">Value</div><div class="dash">—</div><div class="fix">No valuation yet — record one</div></div>
+        <div class="tile"><div class="name">Change over 1Y</div><div class="dash">—</div><div class="fix">No valuation at the start of this period — record one from the history</div></div>
+        <div class="tile"><div class="name">Trend</div><div class="dash">—</div><div class="fix">not compared: mixes currencies, so a trend would be partly the market's</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="surface" id="overview">
+    <div class="wrap feature flip">
+      <div class="text">
+        <p class="eyebrow">Overview</p>
+        <h2>One screen that says what needs attention</h2>
+        <ul class="points">
+          <li><span><b>What is coming up.</b> A bill that is late, balances gone stale, transactions to review.</span></li>
+          <li><span><b>Goals by schedule.</b> Each goal measured against its date, not a percentage.</span></li>
+          <li><span><b>This month so far</b>, twelve months of cash flow, the budgets running hottest, and where the month's money went.</span></li>
+        </ul>
+      </div>
+      <figure>
+        <div class="shot"><img src="img/overview.webp" alt="The Overview: a recap sentence, net worth over three months, Needs attention with stale balances, a late bill and transactions to review, goals by schedule, and the month so far." width="1600" height="964" loading="lazy"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="plan">
+    <div class="wrap feature">
+      <div class="text">
+        <p class="eyebrow">Plan</p>
+        <h2>Will the decision still work in 2041?</h2>
+        <p class="lead">The next decades run on your real numbers: the monthly margin, the safety net, retirement, every goal on its date.</p>
+        <ul class="points">
+          <li><span><b>What if.</b> Change a cost, a goal or a date and watch which year goes tight.</span></li>
+          <li><span><b>Honest arithmetic.</b> Growth is an assumption you set, and it is labelled as one. Future figures are shown in today's money.</span></li>
+          <li><span><b>A household, not a user.</b> Self, partner, children, each with their own age on the timeline.</span></li>
+        </ul>
+      </div>
+      <figure>
+        <div class="shot"><img src="img/plan.webp" alt="The Plan: the plan runs short in 2041, the monthly margin, the safety net at 2.4 of 6 months, retirement on target, and the life plan chart with tight and short years shaded." width="1600" height="964" loading="lazy"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="surface" id="reports">
+    <div class="wrap feature flip">
+      <div class="text">
+        <p class="eyebrow">Reports</p>
+        <h2>The answer first, then the chart</h2>
+        <ul class="points">
+          <li><span><b>Cash flow.</b> Income, spending and what was saved, by month and by tag.</span></li>
+          <li><span><b>Net worth.</b> The series over time, assets by class, liabilities by kind, liquidity.</span></li>
+          <li><span><b>Compare periods.</b> This period against the last one, running totals day by day, and the categories that moved most.</span></li>
+        </ul>
+      </div>
+      <figure>
+        <div class="shot"><img src="img/compare.webp" alt="The Compare periods report: spending and income against last month in one sentence, accumulated expense and income over the month against the previous one, and the top movers." width="1600" height="964" loading="lazy"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="currency">
+    <div class="wrap feature">
+      <div class="text">
+        <p class="eyebrow">Every currency</p>
+        <h2>Built for a financial life that spans more than one country</h2>
+        <ul class="points">
+          <li><span><b>Each account, transaction and valuation carries its own currency.</b> One base currency is the reporting unit; past figures convert at the rate of their own date.</span></li>
+          <li><span><b>Hebrew, right to left</b>, from the first screen. English and Hebrew ship together.</span></li>
+          <li><span><b>Works on a phone</b> through the browser. Nothing to install on it.</span></li>
+        </ul>
+      </div>
+      <figure>
+        <div class="phone"><img src="img/mobile-he.webp" alt="The Overview on a phone in Hebrew, laid out right to left: net worth, the three-month change, assets and liabilities, and what moved." width="780" height="1236" loading="lazy"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="surface" id="yours">
+    <div class="wrap">
+      <p class="eyebrow">Your data stays yours</p>
+      <h2>One file, on your machine, that you can take with you</h2>
+      <div class="grid">
+        <div class="card"><h3>One SQLite file</h3><p>The whole ledger is one file on your own disk. A backup is a file copy.</p></div>
+        <div class="card"><h3>One Docker container</h3><p>No cloud dependency, no third-party sign-in. Runs on a NAS, a server or a laptop.</p></div>
+        <div class="card"><h3>Byte-identical backup and restore</h3><p>A daily backup, one-click restore, and a test in the build that proves the file comes back exactly.</p></div>
+        <div class="card"><h3>REST API</h3><p>Every route documented as OpenAPI, with Swagger UI at /api/docs on your instance.</p></div>
+        <div class="card"><h3>MCP server</h3><p>Your own agent reads the ledger over the Model Context Protocol, under the same sign-in as everything else.</p></div>
+        <div class="card"><h3>AI chat with your own key</h3><p>The in-app assistant uses a key you supply, proposes every change as a card you apply, and can be undone.</p></div>
+      </div>
+      <div class="terms">
+        <b>The terms.</b> Goaldy is closed-source software, free to self-host for personal and household finances, provided as is with no warranty and no liability. "Free" means free of charge, not open source. The full text is the <a href="https://github.com/nisan-tagar/goaldy/blob/main/LICENSE">licence</a>.
+      </div>
+    </div>
+  </section>
+
+  <section id="run">
+    <div class="wrap">
+      <p class="eyebrow">Try it or run it</p>
+      <h2>Available today</h2>
+      <div class="two">
+        <div class="panel">
+          <h3>See it on real data</h3>
+          <p>The read-only demo runs the released image on a hand-written household. It sleeps when idle, so the first visit takes about 40 seconds.</p>
+          <div><a class="btn btn-primary" href="https://goaldy-latest-1.onrender.com">Open the demo</a></div>
+          <p>Sign in as demo@goaldy.app, password demo.</p>
+        </div>
+        <div class="panel">
+          <h3>Self-host it</h3>
+          <p>Two commands, then open the setup page with the one-time token the first boot prints.</p>
+<pre><code>git clone https://github.com/nisan-tagar/goaldy.git &amp;&amp; cd goaldy
+docker compose up -d
+docker compose logs goaldy | grep -A1 "Setup token"   <span class="c"># the one-time token</span>
+<span class="c"># then open http://localhost:3000/setup</span></code></pre>
+          <p>The <a href="https://github.com/nisan-tagar/goaldy/blob/main/docs/quickstart.md">quickstart</a> covers TLS, backups and recovery.</p>
+          <!-- Hosted waitlist: uncomment once the form exists; it names no price and no date.
+          <p class="waitlist">Don't want to run it yourself? <a href="WAITLIST_URL">Tell us</a>. Self-hosting stays free either way.</p>
+          -->
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Goaldy. Free to self-host. Not financial advice.</span>
+    <ul>
+      <li><a href="https://github.com/nisan-tagar/goaldy">Repository</a></li>
+      <li><a href="https://github.com/nisan-tagar/goaldy/issues">Issues</a></li>
+      <li><a href="https://github.com/nisan-tagar/goaldy/releases">Releases</a></li>
+      <li><a href="https://goaldy-latest-1.onrender.com/api/docs">API docs</a></li>
+    </ul>
+  </div>
+</footer>
+
+</body>
+</html>

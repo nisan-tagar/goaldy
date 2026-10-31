@@ -1,0 +1,149 @@
+Goaldy — Software Licence
+Version 1.0, 24 September 2026
+
+Copyright (c) 2026 Nisan Tagar. All rights reserved.
+
+Goaldy is closed-source software that is free to self-host for personal and
+household financial management. This licence says exactly what that means:
+what you may do, what you may not, and what is not promised.
+
+--------------------------------------------------------------------------
+1. GRANT — free to run, for your own money
+--------------------------------------------------------------------------
+
+You are granted a free, worldwide, perpetual, non-exclusive, non-transferable
+licence to install and run Goaldy for the financial management of yourself and
+your household.
+
+No payment. No registration. No account with us. No expiry. No usage limits.
+
+You may:
+
+  (a) run any number of instances, on any hardware you control, for the
+      household described above — including a sole trader's own finances;
+  (b) use every feature the software provides, including its REST API, its
+      MCP server and its AI features, without restriction between them;
+  (c) modify configuration, environment, deployment and any file the software
+      documents as user-editable;
+  (d) copy, back up, export and move your data at any time, by any means,
+      including the documented backup and restore facilities;
+  (e) build and distribute your own integrations, scripts and clients against
+      the documented API;
+  (f) publish screenshots, reviews, tutorials and criticism, favourable or not.
+
+--------------------------------------------------------------------------
+2. WHAT THIS LICENCE DOES NOT GRANT
+--------------------------------------------------------------------------
+
+No rights are granted to the source code. You may not:
+
+  (a) redistribute, publish, sell, rent, lease, sublicense or otherwise make
+      the software or its container images available to third parties;
+  (b) operate the software as a service, hosted offering or managed instance
+      for anyone outside your household;
+  (c) reverse-engineer, decompile or disassemble the software, except to the
+      extent that applicable law expressly permits despite this restriction;
+  (d) remove, obscure or alter any copyright, licence or attribution notice;
+  (e) use "Goaldy", its logos or its trade dress in a way that suggests
+      endorsement of, or affiliation with, anything we did not endorse.
+
+For any use outside section 1 — an organisation, a client's finances, a hosted
+offering — contact the copyright holder for a separate licence.
+
+--------------------------------------------------------------------------
+3. YOUR DATA IS YOURS, AND WE DO NOT RECEIVE IT
+--------------------------------------------------------------------------
+
+Goaldy runs on your infrastructure and stores everything in a database file you
+own and control. We do not receive, process, store or have any access to your
+financial data. We are not a data controller or processor of it, and we could
+not produce it if asked.
+
+The software may contact an update endpoint to check whether a newer version
+exists. That check sends the running version, a random identifier generated on
+your instance, and a timestamp — and nothing else. It never sends financial
+data of any kind. It is disclosed in the application and can be switched off in
+its settings.
+
+Any AI feature you enable uses an API key you supply and is billed to you by
+that vendor directly. Data sent to that vendor is governed by your agreement
+with them, not by this licence.
+
+--------------------------------------------------------------------------
+4. NO WARRANTY
+--------------------------------------------------------------------------
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, ACCURACY AND NON-INFRINGEMENT.
+
+In plain terms, and specifically:
+
+  * No promise that it is correct. Figures it displays may be wrong. Verify
+    anything you rely on against your own statements and records.
+  * No promise that it is available, supported, maintained or updated, that
+    defects will be fixed, or that development continues at all.
+  * No promise that your data is safe. Keep your own backups and test that
+    they restore. The software provides the facilities; using them is yours.
+  * No promise of security, and no guarantee against loss, corruption or
+    unauthorised access — particularly where you expose an instance to a
+    network.
+
+--------------------------------------------------------------------------
+5. NOT FINANCIAL ADVICE
+--------------------------------------------------------------------------
+
+Goaldy is a record-keeping and modelling tool. Nothing it produces — a
+projection, a plan, a metric, a budget verdict or anything written by an AI
+feature — is financial, investment, tax, legal or accounting advice, and none
+of it is a recommendation to take or refrain from any action. Projections are
+arithmetic on assumptions you supplied; they are not predictions. Decisions you
+make with it are yours alone.
+
+--------------------------------------------------------------------------
+6. LIMITATION OF LIABILITY
+--------------------------------------------------------------------------
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE COPYRIGHT HOLDER SHALL
+NOT BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+ITS USE — INCLUDING WITHOUT LIMITATION ANY FINANCIAL LOSS, LOST PROFITS, LOST
+OR CORRUPTED DATA, TAX CONSEQUENCE, MISSED OBLIGATION OR DECISION TAKEN IN
+RELIANCE ON ANYTHING THE SOFTWARE DISPLAYED.
+
+The software is provided free of charge under section 1, and this allocation of
+risk is a condition of it being provided at all.
+
+Some jurisdictions do not allow certain exclusions; where that is so, the
+excluded terms apply only to the extent permitted and the remainder stands.
+
+--------------------------------------------------------------------------
+7. TERM, CHANGES AND TERMINATION
+--------------------------------------------------------------------------
+
+This licence takes effect when you first install or run the software and
+continues until terminated.
+
+Each released version is licensed under the terms accompanying it. Terms may
+change for future versions; a change never applies retroactively to a version
+you already hold, and no future term can require you to pay for a version
+already released under section 1.
+
+This licence terminates automatically if you breach section 2. On termination
+you must stop using the software and delete your copies. Your own data is
+unaffected: it is yours, it remains yours, and nothing here grants any right
+over it.
+
+Sections 3 through 6 survive termination.
+
+--------------------------------------------------------------------------
+8. GOVERNING LAW
+--------------------------------------------------------------------------
+
+This licence is governed by the laws of the State of Israel, without regard to
+conflict-of-law rules. Nothing here deprives a consumer of rights that cannot
+be waived under the law of their own residence.
+
+--------------------------------------------------------------------------
+
+Questions about use outside section 1: see the project's public repository.
