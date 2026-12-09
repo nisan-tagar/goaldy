@@ -9,22 +9,25 @@ make actually works, across every currency, account and asset you own.**
 > code in this repository (the landing page, the deploy files, the scripts) is MIT
 > ([LICENSE-MIT](LICENSE-MIT)).
 
-- **Landing page:** https://nisan-tagar.github.io/goaldy/
+- **Landing page:** https://nisan-tagar.github.io/goaldy/ · [בעברית](https://nisan-tagar.github.io/goaldy/he/)
 - **Live demo, read-only:** https://goaldy-latest-1.onrender.com (a free host that sleeps; the first visit takes about 40 seconds to wake). Sign in as `demo@goaldy.app` with password `demo`.
 - **Releases and release notes:** [Releases](https://github.com/nisan-tagar/goaldy/releases)
 - **Bugs:** [Issues](https://github.com/nisan-tagar/goaldy/issues) · **questions and ideas:** [Discussions](https://github.com/nisan-tagar/goaldy/discussions)
 
 ## Install
 
-Two commands, then open http://localhost:3000/setup with the one-time token the first boot prints.
+One command, then open http://localhost:3000/setup with the one-time token the first boot prints.
 
 ```bash
-git clone https://github.com/nisan-tagar/goaldy.git && cd goaldy
-docker compose up -d
-docker compose logs goaldy | grep -A1 "Setup token"
+docker run -d --name goaldy -p 3000:3000 \
+  -v goaldy-data:/data --restart unless-stopped \
+  ghcr.io/nisan-tagar/goaldy:latest
+docker logs goaldy | grep -A1 "Setup token"
 ```
 
-The whole guide, including putting it behind TLS, backups and recovery: [docs/quickstart.md](docs/quickstart.md).
+No clone needed. [`docker-compose.yml`](docker-compose.yml) is the same container written
+down for a NAS or a server. The whole guide, including pinning a version, putting it behind
+TLS, backups and recovery: [docs/quickstart.md](docs/quickstart.md).
 The image is `ghcr.io/nisan-tagar/goaldy`; every release is tagged `vX.Y.Z` and `latest`.
 
 ## What it is

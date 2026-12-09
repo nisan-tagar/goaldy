@@ -37,12 +37,18 @@ export function ownerHandle(originUrl: string): string | null {
 /**
  * Whole-token, case-insensitive match for every entry; plus a case-insensitive
  * substring match for alphabetic entries of 4+ letters and for multi-token entries.
- * Exact `github.com/<handle>` occurrences are removed first: the repository
- * owner's handle in a URL is authorship, not data. Nothing else is exempt.
+ * The repository owner's handle is removed first where it names the repository's
+ * own public places: `github.com/<handle>`, `<handle>.github.io` (Pages) and
+ * `ghcr.io/<handle>` (the image). A handle in a URL is authorship, not data.
+ * Nothing else is exempt: the owner's own name must not be on the list, because
+ * the licence carries it by design.
  */
 export function findHits(text: string, list: readonly string[], handles: readonly string[] = []): Hit[] {
   const entries = list.map(raw => ({ raw, lower: raw.toLowerCase(), tokens: tokenize(raw) })).filter(e => e.tokens.length > 0)
-  const strip = handles.length ? new RegExp(`github\\.com/(?:${handles.map(escapeRe).join('|')})(?![A-Za-z0-9-])`, 'gi') : null
+  const alt = handles.map(escapeRe).join('|')
+  const strip = handles.length
+    ? new RegExp(`github\\.com/(?:${alt})(?![A-Za-z0-9-])|(?<![A-Za-z0-9-])(?:${alt})\\.github\\.io|ghcr\\.io/(?:${alt})(?![A-Za-z0-9-])`, 'gi')
+    : null
   const hits: Hit[] = []
   text.split(/\r?\n/).forEach((rawLine, i) => {
     const line = (strip ? rawLine.replace(strip, ' ') : rawLine).toLowerCase()
