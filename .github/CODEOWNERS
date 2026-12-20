@@ -1,0 +1,8 @@
+# The owner reviews every change to plugins, the workflows and the scripts that check and
+# publish them (docs/plugins/review.md). Branch protection must require code owner review.
+/plugins/    @nisan-tagar
+/.github/    @nisan-tagar
+/scripts/    @nisan-tagar
+/browser/    @nisan-tagar
+/docker-compose*.yml @nisan-tagar
+/.claude/    @nisan-tagar

@@ -1,0 +1,149 @@
+name: Plugin check
+
+# The automated part of the plugin review (docs/plugins/review.md), on every pull request, with a
+# read-only token and no secret. Two jobs, so that no plugin code runs before the report exists:
+#   inspect  checks each changed plugin with the base branch's scripts (never the pull request's),
+#            installs its dependencies without running a script, builds it twice in two folders
+#            and records the hashes, then uploads the report. Plugin code never runs here.
+#   test     runs each plugin's tests, and the scripts' own tests, on a fresh runner.
+# plugin-comment.yml posts the report; it takes the test result from GitHub, not from this run.
+# A pull request can change this file and the scripts too: CODEOWNERS sends .github/ and
+# scripts/ to the owner, and the comment says when a pull request touches them.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      plugins: ${{ steps.which.outputs.plugins }}
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the base branch, whose scripts do the checking
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+
+      - name: Which plugins changed
+        id: which
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git -C pr diff --name-only "$BASE" HEAD > "$RUNNER_TEMP/paths.txt"
+          if grep -qE '^(scripts|\.github)/' "$RUNNER_TEMP/paths.txt"; then
+            # The checks themselves changed: check every plugin with them.
+            find pr/plugins -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort > "$RUNNER_TEMP/ids.txt"
+          else
+            sed -n 's#^plugins/\([^/]*\)/.*#\1#p' "$RUNNER_TEMP/paths.txt" | sort -u > "$RUNNER_TEMP/ids.txt"
+          fi
+          ids=()
+          while IFS= read -r id; do
+            [ -z "$id" ] && continue
+            if ! [[ "$id" =~ ^(_template|[a-z0-9][a-z0-9-]{0,63})$ ]]; then
+              echo "::error::plugins/$id is not a plugin id (lowercase letters, digits and dashes)"; exit 1
+            fi
+            [ -d "pr/plugins/$id" ] || [ -d "trusted/plugins/$id" ] || continue
+            ids+=("$id")
+          done < "$RUNNER_TEMP/ids.txt"
+          printf '%s\n' "${ids[@]}" > "$RUNNER_TEMP/ids.txt"
+          echo "plugins=$(printf '%s\n' "${ids[@]}" | jq -R . | jq -sc 'map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+          echo "Plugins to check: ${ids[*]:-none}"
+
+      - name: Inspect, install without scripts, build twice
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/reports" "$RUNNER_TEMP/build/a" "$RUNNER_TEMP/build/b" "$RUNNER_TEMP/again" "$RUNNER_TEMP/out"
+          while IFS= read -r id; do
+            [ -z "$id" ] && continue
+            dir="pr/plugins/$id"; base="trusted/plugins/$id"; report="$RUNNER_TEMP/reports/$id.json"
+            if [ ! -d "$dir" ]; then
+              jq -n --arg id "$id" '{id: $id, folder: $id, template: false, status: "removed", version: null, baseVersion: null, findings: [{level: "warning", check: "removed", message: "the plugin folder is removed: it leaves the catalogue at the next publish, and installed copies stop getting updates"}], diff: {}, dependencies: [], build: null}' > "$report"
+              continue
+            fi
+            args=(--plugin "$dir"); [ -d "$base" ] && args+=(--base "$base")
+            node trusted/scripts/plugin-check.mjs "${args[@]}" --out "$report" || true
+            # Nothing is installed unless the static check found no error: an alias, a tarball from
+            # elsewhere or an .npmrc would otherwise reach this runner before anyone refused it.
+            if [ "$(jq '[.findings[] | select(.level == "error")] | length' "$report")" != 0 ]; then
+              echo "::warning::$id: not installed or built, the inspection found errors"; continue
+            fi
+            # Every package from the lockfile, by its integrity hash; no install script runs.
+            if ! (cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/); then
+              jq '.findings += [{level: "error", check: "install", message: "npm ci failed: the lockfile does not install"}]' "$report" > "$report.tmp" && mv "$report.tmp" "$report"; continue
+            fi
+            cp -a "$dir" "$RUNNER_TEMP/again/$id"
+            # From inside the folder: the bundle's path comments are relative to where the build runs.
+            bin=node_modules/@goaldy/sdk/bin/goaldy-plugin.js
+            if (cd "$dir" && node "$bin" build . --out "$RUNNER_TEMP/build/a/$id") && (cd "$RUNNER_TEMP/again/$id" && node "$bin" build . --out "$RUNNER_TEMP/build/b/$id"); then
+              node trusted/scripts/plugin-check.mjs "${args[@]}" --built "$RUNNER_TEMP/build/a/$id" --rebuilt "$RUNNER_TEMP/build/b/$id" --out "$report" || true
+            else
+              jq '.findings += [{level: "error", check: "build", message: "goaldy-plugin build failed: the manifest or the code does not build (the log names the field)"}]' "$report" > "$report.tmp" && mv "$report.tmp" "$report"
+            fi
+          done < "$RUNNER_TEMP/ids.txt"
+          node trusted/scripts/plugin-report.mjs combine --reports "$RUNNER_TEMP/reports" \
+            --pr "$PR" --head "$HEAD_SHA" \
+            --paths "$RUNNER_TEMP/paths.txt" --out "$RUNNER_TEMP/out/report.json"
+          node trusted/scripts/plugin-report.mjs render --report "$RUNNER_TEMP/out/report.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plugin-check-report
+          path: ${{ runner.temp }}/out/report.json
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Fail on an error finding
+        run: |
+          n=$(jq '[.plugins[].findings[] | select(.level == "error")] | length' "$RUNNER_TEMP/out/report.json")
+          if [ "$n" != 0 ]; then echo "::error::$n error findings: see the summary or the pull request comment"; exit 1; fi
+
+  test:
+    needs: inspect
+    if: always() && needs.inspect.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: The scripts' own tests
+        run: node --test scripts/*.test.mjs
+      - name: Each plugin's tests
+        env:
+          PLUGINS: ${{ needs.inspect.outputs.plugins || '[]' }}
+        run: |
+          set -euo pipefail
+          for id in $(jq -r '.[]' <<< "$PLUGINS"); do
+            [[ "$id" =~ ^(_template|[a-z0-9][a-z0-9-]{0,63})$ ]] || { echo "not a plugin id: $id"; exit 1; }
+            [ -d "plugins/$id" ] || continue
+            if grep -q '"0.0.0-unpublished"' "plugins/$id/package.json"; then
+              echo "::error::$id: @goaldy/sdk is not on npm yet, so its tests cannot run (docs/plugins/authoring.md)"; exit 1
+            fi
+            echo "== $id"
+            (cd "plugins/$id" && npm ci --ignore-scripts --no-audit --no-fund && npm test)
+          done
