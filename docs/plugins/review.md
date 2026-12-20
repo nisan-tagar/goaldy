@@ -171,12 +171,15 @@ check on the commit you reviewed:
   anything else.
 
 The release is published by the time you compare: the comparison finds a problem, it does not
-prevent one. Check also that the release has exactly those two files and that `plugins.json`
+prevent one. Planned: publish fetches the pull request's check report and refuses to release when
+the folder's hash differs from the reviewed one. Check also that the release has exactly those two files and that `plugins.json`
 lists them with the same SHA-256.
 
 ## Unlisting a plugin
 
-Delete its folder in a pull request and merge it. Every push to `main` under `plugins/` rebuilds
+Delete its folder in a pull request and merge it. The deploy refuses to drop a plugin whose
+folder still exists, and to empty the catalogue except in the push that deletes the last plugin
+folder; each plugin that leaves is named in the Pages run's summary. Every push to `main` under `plugins/` rebuilds
 and deploys the catalogue, a release or no release, so the plugin leaves `plugins.json` within
 minutes (check the Pages run). Its releases stay: they are immutable once that setting is on, and
 Goaldy keeps the hashes it pinned. A household that installed it keeps the installed version

@@ -73,12 +73,13 @@ and 4 cannot run; say so in the verdict.
 cp -R "$PRDIR/plugins/$ID" "$WORK/src"
 (cd "$WORK/src" && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ \
   && node node_modules/@goaldy/sdk/bin/goaldy-plugin.js build . --out "$WORK/build")
-node "$MAIN/scripts/plugin-check.mjs" --plugin "$PRDIR/plugins/$ID" --built "$WORK/build" --rebuilt "$WORK/build" --json 2>/dev/null \
+node "$MAIN/scripts/plugin-check.mjs" --plugin "$PRDIR/plugins/$ID" --built "$WORK/build" --json 2>/dev/null \
   | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(r.build, r.treeHash, r.bundle)'
 ```
 
-The `main.js` and `manifest.json` hashes and the source hash (`treeHash`) must equal the
-comment's **Build** line. Different hashes: the build is not reproducible, or CI built something
+This is one build, so it shows `reproducible: null`: CI's two builds are what show
+reproducibility. Your one build is the independent copy: the `main.js` and `manifest.json`
+hashes and the source hash (`treeHash`) must equal the comment's **Build** line. Different hashes: the build is not reproducible, or CI built something
 else. Either is **changes needed** until explained. Write the three hashes in the verdict: after
 the merge they are compared with the release's (`docs/plugins/review.md`, "After the merge").
 
