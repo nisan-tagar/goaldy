@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+/**
+ * Writes plugins.json, the catalogue Goaldy fetches from this repository's Pages site, and each
+ * plugin's icon beside it. Run by pages.yml after it has downloaded every plugin release.
+ *
+ *   node scripts/build-catalogue.mjs --releases <dir> --plugins plugins --out site \
+ *     [--meta <releases.json>] [--previous <plugins.json>] [--origin <url>]
+ *
+ * --releases holds one folder per release tag, `<id>-<version>/` with its `main.js` and
+ * `manifest.json` as downloaded. --plugins is the plugin sources: only a folder named as a plugin
+ * id is a plugin (`_template` is not), and its icon is taken from there. --meta is the releases
+ * API's list (`tag_name`, `published_at`, `body`). --previous is the catalogue published now: a
+ * version it lists whose files differ from the release's is a tampered release, and nothing is
+ * written. The document is exactly what Goaldy's catalogue schema accepts
+ * (docs/plugins/authoring.md, "How a plugin reaches a household").
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { pathToFileURL } from 'node:url'
+import {
+  CATALOGUE_MAX_BYTES, MAIN_MAX_BYTES, MANIFEST_MAX_BYTES, PLUGIN_ID_PATTERN, PLUGINS_MAX, VERSION_PATTERN, VERSIONS_MAX,
+  byVersionDesc, iconProblem, manifestProblem, pluginAssetUrls, sha256,
+} from './lib/plugin-rules.mjs'
+
+export const DEFAULT_ORIGIN = 'https://nisan-tagar.github.io/goaldy'
+const SOURCE_BASE = 'https://github.com/nisan-tagar/goaldy/tree/main/plugins/'
+const NOTES_MAX = 2000
+
+export class CatalogueError extends Error {}
+
+const isDir = (p) => { try { return statSync(p).isDirectory() } catch { return false } }
+
+/** The plugin ids: folders of `pluginsDir` named as a plugin id, sorted. */
+export function pluginIds(pluginsDir) {
+  return readdirSync(pluginsDir).filter((n) => PLUGIN_ID_PATTERN.test(n) && isDir(join(pluginsDir, n))).sort()
+}
+
+/** The version a release tag gives `id`, or null when the tag is not one of its releases. */
+export function versionOfTag(tag, id) {
+  if (!tag.startsWith(`${id}-`)) return null
+  const version = tag.slice(id.length + 1)
+  return VERSION_PATTERN.test(version) ? version : null
+}
+
+function readBounded(path, max, what) {
+  if (!existsSync(path)) throw new CatalogueError(`${what} is missing`)
+  const size = statSync(path).size
+  if (size > max) throw new CatalogueError(`${what} is ${size} bytes, over ${max}`)
+  return readFileSync(path)
+}
+
+/**
+ * The catalogue, the icons to write beside it and warnings. Throws CatalogueError on anything that
+ * must not be published: an asset over its limit, a manifest that names another plugin or version,
+ * a bad icon, a release whose files differ from what the published catalogue lists.
+ */
+export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = null, origin = DEFAULT_ORIGIN, now = new Date() }) {
+  const tags = isDir(releasesDir) ? readdirSync(releasesDir).filter((t) => isDir(join(releasesDir, t))) : []
+  const metaByTag = new Map(meta.map((r) => [r.tag_name, r]))
+  const before = new Map()
+  for (const p of previous?.plugins ?? []) for (const v of p.versions ?? []) before.set(`${p.id}@${v.manifest?.version}`, v)
+  const seenTags = new Set()
+  const warnings = []
+  const icons = new Map()
+  const plugins = []
+
+  for (const id of pluginIds(pluginsDir)) {
+    const versions = []
+    for (const tag of tags) {
+      const version = versionOfTag(tag, id)
+      if (version === null) continue
+      seenTags.add(tag)
+      const dir = join(releasesDir, tag)
+      const main = readBounded(join(dir, 'main.js'), MAIN_MAX_BYTES, `${tag}/main.js`)
+      const manifestBytes = readBounded(join(dir, 'manifest.json'), MANIFEST_MAX_BYTES, `${tag}/manifest.json`)
+      let manifest
+      try { manifest = JSON.parse(manifestBytes.toString('utf8')) } catch { throw new CatalogueError(`${tag}/manifest.json is not JSON`) }
+      const problem = manifestProblem(manifest, id, version)
+      if (problem) throw new CatalogueError(`${tag}/manifest.json ${problem}`)
+      // The addresses are the derived ones, given so a reader sees where the files are; Goaldy
+      // refuses any other and derives them itself.
+      const urls = pluginAssetUrls(id, version)
+      const entry = { manifest, mainUrl: urls.main, manifestUrl: urls.manifest, sha256Main: sha256(main), sha256Manifest: sha256(manifestBytes) }
+      const listed = before.get(`${id}@${version}`)
+      if (listed && (listed.sha256Main !== entry.sha256Main || listed.sha256Manifest !== entry.sha256Manifest)) {
+        throw new CatalogueError(`${tag}: the release's files are not the ones the published catalogue lists. A release was replaced; nothing is published.`)
+      }
+      const m = metaByTag.get(tag)
+      if (typeof m?.published_at === 'string') entry.publishedAt = m.published_at
+      if (typeof m?.body === 'string' && m.body.trim() !== '') entry.notes = m.body.trim().slice(0, NOTES_MAX)
+      versions.push(entry)
+    }
+    if (versions.length === 0) continue
+    versions.sort((a, b) => byVersionDesc(a.manifest.version, b.manifest.version))
+    if (versions.length > VERSIONS_MAX) {
+      warnings.push(`${id}: ${versions.length} versions, only the newest ${VERSIONS_MAX} are listed`)
+      versions.length = VERSIONS_MAX
+    }
+    const iconFile = join(pluginsDir, id, versions[0].manifest.icon)
+    if (!existsSync(iconFile)) throw new CatalogueError(`${id}: its icon ${versions[0].manifest.icon} is not in plugins/${id}/`)
+    const icon = readFileSync(iconFile)
+    const bad = iconProblem(icon)
+    if (bad) throw new CatalogueError(`${id}: its icon ${bad}`)
+    icons.set(id, icon)
+    plugins.push({ id, source: 'official', iconUrl: `${origin}/plugins/icons/${id}.png`, sourceUrl: `${SOURCE_BASE}${id}`, versions })
+  }
+
+  for (const key of before.keys()) {
+    const [id, version] = key.split('@')
+    if (!seenTags.has(`${id}-${version}`)) warnings.push(`${key} was listed and has no release now: it is no longer listed`)
+  }
+  if (plugins.length > PLUGINS_MAX) throw new CatalogueError(`${plugins.length} plugins, over ${PLUGINS_MAX}`)
+  const catalogue = { schemaVersion: 1, generatedAt: now.toISOString(), plugins }
+  const size = Buffer.byteLength(JSON.stringify(catalogue))
+  if (size > CATALOGUE_MAX_BYTES) throw new CatalogueError(`plugins.json would be ${size} bytes, over ${CATALOGUE_MAX_BYTES}`)
+  return { catalogue, icons, warnings }
+}
+
+/** Writes `<out>/plugins.json` and `<out>/plugins/icons/<id>.png`. */
+export function writeCatalogue(out, { catalogue, icons }) {
+  mkdirSync(join(out, 'plugins', 'icons'), { recursive: true })
+  for (const [id, bytes] of icons) writeFileSync(join(out, 'plugins', 'icons', `${id}.png`), bytes)
+  writeFileSync(join(out, 'plugins.json'), `${JSON.stringify(catalogue, null, 2)}\n`)
+}
+
+function main() {
+  const { values } = parseArgs({
+    options: {
+      releases: { type: 'string' }, plugins: { type: 'string' }, out: { type: 'string' },
+      meta: { type: 'string' }, previous: { type: 'string' }, origin: { type: 'string' },
+    },
+  })
+  if (!values.releases || !values.plugins || !values.out) {
+    process.stderr.write('Usage: build-catalogue.mjs --releases <dir> --plugins <dir> --out <dir> [--meta <json>] [--previous <json>] [--origin <url>]\n')
+    process.exit(2)
+  }
+  const readJson = (p) => (p && existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : null)
+  try {
+    const built = buildCatalogue({
+      releasesDir: values.releases, pluginsDir: values.plugins,
+      meta: readJson(values.meta) ?? [], previous: readJson(values.previous), origin: values.origin ?? DEFAULT_ORIGIN,
+    })
+    for (const w of built.warnings) process.stderr.write(`warning: ${w}\n`)
+    writeCatalogue(values.out, built)
+    const n = built.catalogue.plugins.reduce((s, p) => s + p.versions.length, 0)
+    process.stdout.write(`plugins.json: ${built.catalogue.plugins.length} plugins, ${n} versions\n`)
+  } catch (e) {
+    if (!(e instanceof CatalogueError)) throw e
+    process.stderr.write(`build-catalogue: ${e.message}\n`)
+    process.exit(1)
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main()
