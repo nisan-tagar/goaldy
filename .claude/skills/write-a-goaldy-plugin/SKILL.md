@@ -1,0 +1,207 @@
+---
+name: write-a-goaldy-plugin
+description: Use when someone wants their bank, broker, pension or other provider in Goaldy - takes them from "I want my provider in Goaldy" to a tested plugin in plugins/<id>/, tried in their own Goaldy, and a pull request ready for review.
+---
+
+# Write a Goaldy plugin
+
+You are building a plugin in this repository: a folder `plugins/<id>/` that becomes one
+`main.js` Goaldy's plugin host runs once per job. The full reference is
+`docs/plugins/authoring.md`; the review it must pass is `docs/plugins/review.md`. Read both
+once before you start.
+
+## Never
+
+- Never read, copy or ask for the person's ledger, balances or real account numbers. Tests use
+  invented data only. This repository is public.
+- Never put a real sign-in value anywhere: not in a file, a test, a commit, a log line, `state`.
+- Never call a host you have not put in `destinations.json`; never this machine, the LAN or Goaldy.
+- Never write before an account's `historyFrom`, or to an account not in `ctx.accounts`.
+- Never use `eval`, `new Function`, `child_process`, workers, native addons, WebAssembly, code
+  from an address, minified or encoded source, or an install script.
+- Never commit `node_modules/`, `dist/` or a built `main.js`. CI builds what households get.
+- Never push to `main`, merge, or approve a pull request. The owner reviews and merges.
+
+## 1. Find out what the plugin must do
+
+Ask, and write down the answers:
+
+1. Which provider, and its name as the household knows it.
+2. What Goaldy should get: balances (value points), cash rows (spending and income), trades,
+   holdings statements. This decides the permissions:
+
+   | Data | Permission | Call |
+   |---|---|---|
+   | an account's value on a date | `valuations:write` | `ctx.goaldy.putValuations(accountId, rows)` |
+   | spending, income, transfers | `transactions:write` | `ctx.goaldy.postTransactions(rows)` |
+   | buys, sells, dividends | `trades:write` | `ctx.goaldy.postTrade(accountId, trade)` |
+   | correcting its own trades | `trades:delete` | `ctx.goaldy.deleteTrade(accountId, externalId)` |
+   | holdings statements | `positions:write` | `ctx.goaldy.putPositions(accountId, statement)` |
+
+   Ask for the fewest. A first version with balances only is a good first version.
+3. How the provider is reached: an API (preferred) or only its web pages (then the plugin
+   requires the browser: authoring.md, "The browser"). Which hosts, exactly.
+4. What the sign-in is: a token, a username and password, a one-time code. Each becomes a
+   `secret` setting; a non-secret choice (a region) is `text` or `select`.
+5. The plugin's id: lowercase letters, digits and dashes, unique under `plugins/`.
+
+## 2. Copy the template
+
+```bash
+cp -R plugins/_template plugins/<id>
+cd plugins/<id>
+rm -rf node_modules dist
+```
+
+In `package.json`, set `"name": "goaldy-plugin-<id>"`. Leave the rest.
+
+Install the SDK. If `package.json` pins `"@goaldy/sdk": "0.0.0-unpublished"`, the SDK is not on
+npm yet: ask the person for an SDK tarball and run
+`npm install --no-save --no-package-lock --ignore-scripts <path to the .tgz>` (never commit what
+that changes; if they have none, stop here and say so). Otherwise run `npm install`, which also
+writes `package-lock.json`: commit that.
+
+## 3. The manifest, the texts, the destinations
+
+`manifest.json`:
+
+- `id` (the folder's name), `name` (the provider's), `version` `1.0.0` for a new plugin,
+  `author` (the person's handle, not their real name unless they want it public).
+- `permissions`: from step 1, nothing more. `requires`: `[]`, or `["browser"]`.
+- `settings`: one per value the household types, `{ "id", "type", "required" }`; a `select` adds
+  `"options": [{ "value": "eu" }]`. No labels here.
+- `sync.refreshes`: what a sync brings (`valuations`, `transactions`, `trades`, `positions`);
+  `sync.minInterval`: the tightest schedule in minutes (360 or more is kind to the provider).
+- Do not add `minAppVersion` or any other key: the build refuses keys it does not know and writes
+  `minAppVersion` itself.
+
+`locales/en.json`: `description` (one line: "Balances and transactions from My Bank.") and
+`settings.<id>.label` for every setting (and `settings.<id>.options.<value>` for a select).
+Delete the label of every setting you removed (the template's `token`): the build fails on a
+label that names no setting. With no settings, the file holds `description` alone.
+
+`destinations.json`: every host from step 1 in `network`; for a browser plugin every site it
+opens in `browser`. Replace the template's `api.example.com` (the check refuses it); a plugin
+that calls nothing leaves both lists empty.
+
+`README.md`: replace the template's with three or four lines: the provider, what the plugin
+brings, what the household types in. The check refuses the template's text.
+
+Replace `icon.png` with an icon the person has the right to use, or keep the template's: a PNG
+of at most 256 px a side and 64 kB.
+
+## 4. The code
+
+`src/api.ts` is the only file that talks to the provider. Replace the template's example data:
+
+- `fetch` with `ctx.signal` on every call, HTTPS only, to the hosts in `destinations.json`.
+- Map provider failures to `PluginError` from `@goaldy/sdk/plugin`: a refused sign-in is
+  `sign-in`, 429 is `rate-limit`, 5xx or a timeout `provider-down`.
+- Return plain data: amounts as decimal numbers in major units (`12.50`), dates `YYYY-MM-DD`.
+
+`src/provider.ts` (keep the template's shape):
+
+- `check`: try the sign-in; return `{ ok: true, expires? }`, or throw `PluginError('sign-in', …)`.
+- `discover`: the accounts the sign-in sees, each `{ externalId, name, institution, kind,
+  currencies, offers }`; `kind` is one of `checking`, `savings`, `credit`, `investment`,
+  `retirement`, `loan`. `externalId` must be stable and must not contain a sign-in value.
+- `sync`: for each account in `ctx.accounts` only, fetch from the last sync (or `historyFrom`) to
+  today, overlapping a few days; drop anything dated before `historyFrom`; write it; return
+  `{ perAccount: [{ externalId, counts, warnings: [] }], accounts, state }`. Trades carry a stable
+  `externalId`. `state` holds only what the next sync needs (a date), never a sign-in value.
+- `ctx.progress('…')` between steps; `console.log` only for things that are not settings.
+
+`src/main.ts`: rename the class if you like; leave the rest.
+
+What each call takes (every field and answer: `node_modules/@goaldy/sdk/README.md`):
+
+```ts
+await ctx.goaldy.putValuations(link.accountId, [{ asOfDate: '2026-12-01', value: 1520.75 }])
+await ctx.goaldy.postTransactions([{ accountId: link.accountId, date: '2026-12-01', amount: -12.5, currency: 'USD', description: 'Grocer', externalId: 'tx-881' }])
+await ctx.goaldy.postTrade(link.accountId, { kind: 'buy', date: '2026-12-01', symbol: 'ABC', name: 'ABC Fund', quantity: 2, price: 250, externalId: 'tr-17' })
+```
+
+A provider with no sign-in (as `plugins/sample`) has no settings, and `check` returns
+`{ ok: true }`; drop the template's `tokenOf`.
+
+For a browser plugin, add `puppeteer-core` at one exact version (`npm install --save-exact
+puppeteer-core@<version>`) and copy the transport from authoring.md, "The browser".
+
+## 5. Tests
+
+In `test/provider.test.ts`, against `testContext({ settings, accounts, permissions:
+manifest.permissions })` from `@goaldy/sdk/testing`. Never call the real provider: make
+`src/api.ts`'s functions take their answers from the test (the template's do: fixed data), or pass
+a fake `fetch`. Cover at least:
+
+- `check` without the sign-in fails as `sign-in`, with it works (with no sign-in: it works);
+- `discover` lists the accounts;
+- `sync` writes what it should to a connected account (`ctx.goaldy.valuations`, `.transactions`,
+  `.trades`);
+- nothing is written for an account whose `historyFrom` is after the data;
+- a second `sync` with the same data writes nothing new.
+
+```bash
+npm test
+```
+
+## 6. Check and build
+
+From the repository root, the same checks CI runs first:
+
+```bash
+node scripts/plugin-check.mjs --plugin plugins/<id>
+```
+
+Fix every `error`; answer every `warning` in the pull request. Until the SDK is on npm one error
+stays, `[sdk] @goaldy/sdk is pinned at 0.0.0-unpublished`: expected, nothing to fix. Then build, from inside the
+plugin folder (the bundle records paths relative to where the build runs):
+
+```bash
+cd plugins/<id>
+npx goaldy-plugin build . --out /tmp/<id>-build
+```
+
+A failure names the field. Delete `/tmp/<id>-build` afterwards.
+
+## 7. Try it in the person's Goaldy
+
+Only if they run Goaldy with plugins switched on (docs/plugins/install.md). Ask for the path of
+their plugins folder (beside their `docker-compose.yml`), then:
+
+```bash
+cd plugins/<id>
+npx goaldy-plugin build . --out <their plugins folder>/<id>
+```
+
+and ask them to run `docker compose restart plugin-host` in their Goaldy folder. The plugin shows
+as From a folder, disabled; they approve its permissions, enable it, add a connection with their
+own sign-in (they type it into Goaldy, never to you), connect an account and sync. Ask what they
+see; fix and rebuild (`--watch` rebuilds on save; the next job runs the new file).
+
+## 8. The pull request
+
+```bash
+git switch -c plugin/<id>
+git status                      # only plugins/<id>/ may appear
+git add plugins/<id>
+git commit -m "plugin: <id> <version>"
+```
+
+Never `git add -A`. Push the branch and open the pull request only when the person says so. The
+title says, in plain words, what this version does and anything it asks beyond the last version
+(households read it in the update prompt). The description:
+
+- the provider, and what the plugin brings;
+- each permission and why;
+- each host in `destinations.json` and what it is;
+- each dependency beyond the SDK, and why;
+- how it was tried (the tests; a real sync, if there was one, described without any figure).
+
+Then the Plugin check comment appears; fix what it lists. The owner reviews against
+`docs/plugins/review.md` and merges; publishing is automatic after that.
+
+## A new version of an existing plugin
+
+Same steps from 3. Raise `version` (a fix `1.0.1`, a feature `1.1.0`). Anything new it asks (a
+permission, a host, a secret setting, a dependency) goes in the title and the description.

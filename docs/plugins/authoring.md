@@ -1,0 +1,253 @@
+# Writing a plugin
+
+A plugin brings data from one provider (a bank, a broker, a pension fund) into a household's
+Goaldy. It is one JavaScript file, `main.js`, that Goaldy's plugin host runs once per job: to
+check a sign-in, to list the provider's accounts, or to sync. You write it in TypeScript against
+one npm package, `@goaldy/sdk`, in a folder under `plugins/` in this repository.
+
+An agent can do all of this with
+[the write-a-goaldy-plugin skill](../../.claude/skills/write-a-goaldy-plugin/SKILL.md). Every
+plugin is reviewed before it is merged: [review.md](review.md) is the checklist.
+
+## Start
+
+```bash
+cp -R plugins/_template plugins/my-bank      # the id: lowercase letters, digits, dashes
+cd plugins/my-bank
+npm install                                  # the SDK, at the version package.json pins
+npm test
+```
+
+Then, in `plugins/my-bank/`:
+
+| File | What to do |
+|---|---|
+| `manifest.json` | `id` (the folder's name), `name`, `version`, `author`, permissions, settings |
+| `locales/en.json` | the description and every setting's label; add `he.json` and others if you can |
+| `destinations.json` | every host the code calls, and every site its browser opens |
+| `src/api.ts` | the provider's own API, and nothing else |
+| `src/provider.ts` | `check`, `discover`, `sync` |
+| `test/` | tests against the SDK's fake Goaldy |
+| `icon.png` | a PNG, at most 256 px a side and 64 kB |
+| `package.json` | `name`; leave the rest. Every dependency is pinned to one exact version |
+
+## The manifest
+
+```json
+{
+  "id": "my-bank",
+  "name": "My Bank",
+  "version": "1.0.0",
+  "author": "Your name or handle",
+  "icon": "icon.png",
+  "provides": ["sync"],
+  "permissions": ["valuations:write", "transactions:write"],
+  "requires": [],
+  "settings": [
+    { "id": "username", "type": "text", "required": true },
+    { "id": "password", "type": "secret", "required": true }
+  ],
+  "sync": { "refreshes": ["valuations", "transactions"], "minInterval": 720 }
+}
+```
+
+- **`permissions`**: the fewest that work. Each opens one route to a sync job, and the household
+  approves each one at install:
+
+  | Permission | Lets a sync |
+  |---|---|
+  | `valuations:write` | write an account's value on a date |
+  | `transactions:write` | write cash rows: spending, income, transfers |
+  | `trades:write` | write a buy, sell or dividend |
+  | `trades:delete` | delete a trade this plugin wrote, to correct it |
+  | `positions:write` | write a statement of holdings |
+
+- **`settings`**: what the household types in for a connection. `text`, `secret`, `select`
+  (with `options`), `toggle`, `date`. A sign-in value is always `secret`: Goaldy keeps it only
+  encrypted and redacts it from everything the plugin reports. The labels live in
+  `locales/<lang>.json`, never in the manifest.
+- **`requires`**: `["browser"]` only if the provider has no API and you drive its web pages (below).
+- **`sync.minInterval`**: the tightest schedule, in minutes. **`maxJobMinutes`**: more than the
+  default 15 minutes a job, up to 60; say why in the pull request.
+- **`version`**: raise it in every pull request that changes the folder. Leave out
+  `minAppVersion`: the build writes the SDK's version there.
+
+## destinations.json
+
+```json
+{ "network": ["api.my-bank.example"], "browser": [] }
+```
+
+Every host the code calls goes in `network`; every site a browser plugin opens goes in `browser`
+(`*.my-bank.example` covers its subdomains). The check refuses a host in the source that is not
+listed, and a reviewer reads both lists against what the code does. Never this machine, the LAN,
+or Goaldy.
+
+## check, discover, sync
+
+| Function | Answers |
+|---|---|
+| `check(ctx)` | Do the sign-in details work? `{ ok, expires? }` |
+| `discover(ctx)` | Which accounts the sign-in sees: `externalId`, `name`, `institution`, `kind`, `currencies`, `offers` |
+| `sync(ctx)` | Pull one window, overlapping the last, write it through `ctx.goaldy`, return `{ perAccount, accounts, state? }` |
+
+- Throw `new PluginError(kind, message)` to fail with a kind: `sign-in` pauses the schedule until
+  the household fixes it; `rate-limit` and `provider-down` retry later. Anything else is
+  `plugin-error`.
+- **Write only to `ctx.accounts`**, the accounts the household connected, and **nothing dated
+  before each one's `historyFrom`**. Goaldy refuses both anyway; a plugin should not try.
+- **Every write is safe to repeat.** A value point is keyed on its account and date, a cash row on
+  its account, date, amount, currency and description, a trade on its `externalId` (required).
+  The next sync is the retry: nothing is retried for you.
+- **`state`**: what the next sync needs (a cursor, the last date), at most 64 KiB. Never a sign-in
+  value.
+
+## ctx
+
+| Field | What it is |
+|---|---|
+| `settings` | The connection's settings, secrets included, for this job only |
+| `state` | What the last `sync` returned as `state`; null before the first |
+| `accounts` | The connected accounts: `{ externalId, accountId, sync, historyFrom }` |
+| `goaldy` | The client: a sync's only way to write to Goaldy |
+| `progress(message, counts?)` | Tells the household what the job is doing |
+| `signal` | Aborts at the job's deadline: pass it to every `fetch` |
+| `tmpDir` | A folder for this job only, removed when it ends: the only place to write a file |
+| `browser` | The browser, only when the manifest requires it |
+
+`console.log` goes to the job's log, never to Goaldy's protocol; never log a setting.
+
+## Writing to Goaldy
+
+`ctx.goaldy` has five calls, one per permission: `putValuations`, `postTransactions`,
+`postTrade`, `deleteTrade`, `putPositions`. A plugin has no address for Goaldy and no credential:
+each call goes to the plugin host, which checks it and sends it on. There is nothing to configure
+and nothing to look for. A `check` or `discover` job cannot write.
+
+**Money is in major units, as a decimal**: twelve and a half is `12.50`, never `1250`. Rows are
+camelCase (`accountId`, `externalId`, `note`); a key the SDK does not know fails before anything is
+sent. The SDK's README has every field: `node_modules/@goaldy/sdk/README.md`.
+
+## Limits of one job
+
+| Limit | Value | Past it |
+|---|---|---|
+| Time | 15 minutes, or `maxJobMinutes` up to 60 | `ctx.signal` aborts; the job fails |
+| Requests to Goaldy | 20,000 a job, 4 at once (the SDK queues the rest) | refused with 429 |
+| One request | 8 MiB; the SDK splits rows and value points into batches by bytes, 5,000 rows at most | one row too big is a `RangeError` before sending |
+| One answer from Goaldy | 4 MiB, within 2 minutes | refused with 502 or 504 |
+| Memory | the plugin and its browser together: by default 1152 MiB (the household can change it) | the job ends `out-of-memory` |
+| Saved state | 64 KiB | not saved; the old state stays |
+| Accounts, warnings | 200 accounts; 50 warnings an account | the job fails |
+| `main.js` | 5 MB | the host refuses to install it |
+
+## What a plugin never does
+
+- Read anything of the household's: it gets the connected accounts' ids, nothing of the ledger.
+- Log, store or send a sign-in value anywhere but the provider. State is not a vault.
+- Write before an account's History from, or to an account not connected.
+- Start a program, a worker or a shell; build code at run time (`eval`, `new Function`); load
+  code from an address; ship native code, WebAssembly, minified or encoded source.
+- Call any host not in `destinations.json`; reach this machine, the LAN or Goaldy.
+- Read or write a file outside `ctx.tmpDir`.
+- Need an install script, or a dependency that has one.
+
+## The browser
+
+Some providers have no API. For a manifest with `"requires": ["browser"]` the plugin host starts a
+headless Chromium for each job and hands the plugin `ctx.browser`: the DevTools Protocol over a
+private pipe, with no port and no flag of the plugin's. The household builds this browser layer
+itself ([install.md](install.md#a-plugin-that-needs-a-browser)); on a host without it the plugin
+cannot be installed.
+
+Drive it with `puppeteer-core` (an exact pin in `package.json`; it is bundled, and never launches
+a browser of its own) through a transport over `ctx.browser`:
+
+```ts
+import puppeteer, { type ConnectionTransport } from 'puppeteer-core'
+import { BrowserProtocolError, type PluginBrowser } from '@goaldy/sdk/plugin'
+
+/** Puppeteer's transport over the host's browser: each call sent with the SDK's own id, answered with Puppeteer's. */
+export function transportOver(browser: PluginBrowser): ConnectionTransport {
+  const transport: ConnectionTransport = {
+    send(message) {
+      const { id, method, params, sessionId } = JSON.parse(message) as { id: number; method: string; params?: Record<string, unknown>; sessionId?: string }
+      const answer = (body: object) => transport.onmessage?.(JSON.stringify({ id, ...body, ...(sessionId ? { sessionId } : {}) }))
+      browser.send(method, params ?? {}, sessionId).then(
+        (result) => answer({ result }),
+        (err: unknown) => answer({ error: err instanceof BrowserProtocolError ? { code: err.code, message: err.message } : { code: -32000, message: String(err) } }),
+      )
+    },
+    close() { browser.close() },
+  }
+  browser.on((event) => transport.onmessage?.(JSON.stringify(event)))
+  browser.onClose(() => transport.onclose?.())
+  return transport
+}
+
+// In sync(ctx): one page; the host ends the browser with the job.
+const pptr = await puppeteer.connect({ transport: transportOver(ctx.browser!), defaultViewport: null })
+const page = await pptr.newPage()
+await page.goto('https://www.my-bank.example/login')
+```
+
+The browser reaches public addresses only, and no local file. A file the page downloads is read
+through the protocol (`Fetch.getResponseBody`), never from disk. In tests, `testContext({ browser:
+fakeBrowser({...}) })` stands in for it.
+
+## Tests
+
+`npm test` runs `test/*.test.ts` with Node's own test runner against `testContext()` from
+`@goaldy/sdk/testing`: a whole `ctx` around a fake Goaldy that refuses what Goaldy refuses (an
+account not connected, a permission the manifest does not ask, a date before History from, an
+amount not in major units, a trade without `externalId`). Pass `permissions: manifest.permissions`
+so a missing permission fails the test, as the template does. Never call the real provider in a
+test: put its answers in the test.
+
+## Try it in your own Goaldy
+
+```bash
+cd plugins/my-bank
+npx goaldy-plugin build . --out <your plugins folder>/my-bank
+docker compose restart plugin-host     # the host reports a new folder when it starts
+```
+
+Run the build from inside the plugin folder (the bundle records paths relative to where the
+build runs). The plugin appears as From a folder, disabled: approve its permissions, enable it,
+add a connection. Later rebuilds are picked up by the next job; `--watch` rebuilds on every save.
+A plugin from a folder is trusted by the household that installs it: no review stands behind it.
+
+## Publish
+
+1. Open a pull request that changes only `plugins/<id>/`, with `version` raised. Say what the
+   plugin does, which provider and why each permission and destination.
+2. **Plugin check** runs: the forbidden-construct scan, pins, lockfile and install scripts, a build
+   reproduced twice, the tests. A comment lists what this version asks beyond the last one.
+3. The owner reviews it against [review.md](review.md) and merges, or asks for changes.
+4. **Plugin publish** builds the merged source, releases `<id>-<version>` with `main.js` and
+   `manifest.json`, and rebuilds the catalogue. Nobody uploads a file or types a checksum.
+
+## How a plugin reaches a household
+
+Goaldy fetches `plugins.json` from this repository's Pages site
+(`https://nisan-tagar.github.io/goaldy/plugins.json`). For each version it lists the manifest
+and the SHA-256 of both files; the files themselves are always at
+`https://github.com/nisan-tagar/goaldy/releases/download/<id>-<version>/`, an address Goaldy
+derives and never reads from the catalogue. The host checks both hashes before anything is
+installed. Goaldy keeps the first hashes it sees for a version for good, and releases here are
+immutable, so a version cannot change after a household has seen it. An update that asks a new
+permission always waits for the household's approval.
+
+## Before the SDK is on npm
+
+Until `@goaldy/sdk` is published, every `package.json` here pins the placeholder
+`0.0.0-unpublished`, and the checks stop on it with one line. To work before then with an SDK
+tarball you were given, install it without touching `package.json`:
+
+```bash
+npm install --no-save --no-package-lock --ignore-scripts /path/to/goaldy-sdk-X.Y.Z.tgz
+```
+
+Never commit that. On the day the SDK is published, the owner runs
+`node scripts/pin-sdk.mjs <version>`, which pins every plugin still on the placeholder to that
+version and writes its lockfile.
