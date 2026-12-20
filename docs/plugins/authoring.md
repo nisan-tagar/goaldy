@@ -101,6 +101,14 @@ or Goaldy.
   The next sync is the retry: nothing is retried for you.
 - **`state`**: what the next sync needs (a cursor, the last date), at most 64 KiB. Never a sign-in
   value.
+- **A discovered account**: `kind` is one of `checking`, `savings`, `credit`, `investment`,
+  `retirement`, `loan`; `currencies` holds ISO 4217 codes, at least one; `externalId` is stable
+  and holds no sign-in value; `number` is optional. `offers` names the options the household can
+  switch on or off for that account when connecting it (each 1 to 40 characters, such as
+  `"trades"` or `"cash"`); each choice reaches a sync in `ctx.accounts[].sync`. `[]` when there
+  is nothing to choose.
+- **`counts`** in each `perAccount` entry are what the sync sent, by kind (`{ trades: 3 }`), not
+  what was new: a repeat is sent and counted, and Goaldy keeps it once.
 
 ## ctx
 
@@ -126,7 +134,22 @@ and nothing to look for. A `check` or `discover` job cannot write.
 
 **Money is in major units, as a decimal**: twelve and a half is `12.50`, never `1250`. Rows are
 camelCase (`accountId`, `externalId`, `note`); a key the SDK does not know fails before anything is
-sent. The SDK's README has every field: `node_modules/@goaldy/sdk/README.md`.
+sent. Dates are `YYYY-MM-DD`. The SDK's types are the source of truth
+(`node_modules/@goaldy/sdk/dist/*.d.ts`); in short:
+
+| Call | Takes |
+|---|---|
+| `putValuations(accountId, rows)` | each `{ asOfDate, value, currency?, note? }`; keyed on account and date |
+| `postTransactions(rows)` | each `{ accountId, date, amount, currency?, description?, note?, type?, externalId? }`; `amount` signed, money out negative; `type` is `transfer`, `income` or `expense` |
+| `postTrade(accountId, trade)` | `{ kind, date, externalId, symbol?, exchange?, isin?, name?, currency?, securityKind?, quantity?, price?, fees?, amount?, from?, to?, costPerShare?, description?, note?, source?, securityExternalId? }` |
+| `deleteTrade(accountId, externalId)` | a trade this plugin wrote |
+| `putPositions(accountId, statement)` | a holdings statement: see the types |
+
+A trade's `kind` is `buy`, `sell`, `dividend`, `reinvest`, `split`, `transfer_shares_in`,
+`transfer_shares_out` or `fx`. `quantity`, `price` and `fees` are never negative; `amount` is a
+dividend's or reinvestment's sum (an `fx` leg's is signed); a split gives `from` and `to`. A
+security Goaldy does not know is created from `symbol` and `name` (and `currency`,
+`securityKind`: `stock`, `etf`, `mutual_fund`, `crypto`).
 
 ## Limits of one job
 
@@ -197,12 +220,25 @@ fakeBrowser({...}) })` stands in for it.
 
 ## Tests
 
-`npm test` runs `test/*.test.ts` with Node's own test runner against `testContext()` from
+`npm test` runs `test/*.test.ts` with Node's own test runner (Node 22.18 or newer runs TypeScript
+as it is) against `testContext()` from
 `@goaldy/sdk/testing`: a whole `ctx` around a fake Goaldy that refuses what Goaldy refuses (an
 account not connected, a permission the manifest does not ask, a date before History from, an
 amount not in major units, a trade without `externalId`). Pass `permissions: manifest.permissions`
 so a missing permission fails the test, as the template does. Never call the real provider in a
-test: put its answers in the test.
+test: put its answers in the test. The fake keeps a repeat once, as Goaldy does, so "a second
+sync writes nothing new" is:
+
+```ts
+const ctx = testContext({ permissions, accounts: [linked] })
+await provider.sync(ctx)
+await provider.sync(ctx)
+assert.equal(ctx.goaldy.trades.length, 1)
+assert.equal(ctx.goaldy.valuations.length, 1)
+```
+
+Nothing type-checks a plugin: the build (esbuild) strips types without reading them, so the tests
+are what catch a wrong field.
 
 ## Try it in your own Goaldy
 
@@ -221,8 +257,11 @@ A plugin from a folder is trusted by the household that installs it: no review s
 
 1. Open a pull request that changes only `plugins/<id>/`, with `version` raised. Say what the
    plugin does, which provider and why each permission and destination.
-2. **Plugin check** runs: the forbidden-construct scan, pins, lockfile and install scripts, a build
-   reproduced twice, the tests. A comment lists what this version asks beyond the last one.
+2. **Plugin check** runs: a scan of every file in the folder for the plain forms of what a plugin
+   never does, imports from outside the folder, pins, lockfile and install scripts, a build
+   reproduced twice with what it bundles, the tests. A comment lists what this version asks beyond
+   the last one. The scan cannot see computed property access, indirect eval or anything
+   obfuscated: the reviewer reads the source and the dependency list.
 3. The owner reviews it against [review.md](review.md) and merges, or asks for changes.
 4. **Plugin publish** builds the merged source, releases `<id>-<version>` with `main.js` and
    `manifest.json`, and rebuilds the catalogue. Nobody uploads a file or types a checksum.
@@ -234,8 +273,10 @@ Goaldy fetches `plugins.json` from this repository's Pages site
 and the SHA-256 of both files; the files themselves are always at
 `https://github.com/nisan-tagar/goaldy/releases/download/<id>-<version>/`, an address Goaldy
 derives and never reads from the catalogue. The host checks both hashes before anything is
-installed. Goaldy keeps the first hashes it sees for a version for good, and releases here are
-immutable, so a version cannot change after a household has seen it. An update that asks a new
+installed. Goaldy keeps the first hashes it sees for a version for good, and, once the owner
+enables immutable releases here, a release's files cannot change either: a version cannot change
+after a household has seen it. The catalogue holds about 1,000 versions in all
+([review.md](review.md#how-big-the-catalogue-can-be)). An update that asks a new
 permission always waits for the household's approval.
 
 ## Before the SDK is on npm

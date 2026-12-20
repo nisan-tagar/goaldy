@@ -6,3 +6,5 @@
 /browser/    @nisan-tagar
 /docker-compose*.yml @nisan-tagar
 /.claude/    @nisan-tagar
+/site/       @nisan-tagar
+/docs/plugins/ @nisan-tagar

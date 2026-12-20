@@ -21,7 +21,7 @@ boundary against malicious code: where it is the only layer, the table says so.
 | Write a file outside its job folder | Node's permission model, its own user, a read-only root |
 | Start a program, a worker, a native addon | Node's permission model **alone** |
 | Outlive its job, take more memory, time or requests than its limits | The host: the process group and the user are killed after every job; the memory cap, the deadline, 20,000 requests |
-| Change a published version after a household has seen it | Goaldy's pinned checksums, and immutable releases |
+| Change a published version after a household has seen it | Goaldy's pinned checksums, and immutable releases once the owner enables them (below) |
 | Send the household's sign-in details anywhere | **Only review.** A plugin can open a connection to anywhere: the internet, the LAN, a cloud metadata address, a port Goaldy publishes on the machine (where it holds no credential, and reaches what any machine on the LAN reaches) |
 | Write false figures, or delete its own trades, on accounts it is approved for | **Only review**, and the household who reads the figures |
 | Hide what it does: encoded or minified code, behaviour that changes by date or by an answer from a server | **Only review** |
@@ -30,6 +30,18 @@ boundary against malicious code: where it is the only layer, the table says so.
 | Pretend to be another provider, or describe itself falsely | **Only review** |
 | Run from a folder the household placed by hand | Nothing here: a plugin from a folder skips this review entirely, and the household that installs it trusts it |
 | Be malicious in its very first published version | **Only review**: Goaldy's checksum pin protects a version only after it has seen it, and the catalogue is not yet signed |
+
+## What the automated check is, and is not
+
+The Plugin check fails closed: a plugin it was asked about and could not check, a link, a file or
+a submodule under `plugins/`, or a report it cannot read is an error and a red check, never "No
+plugin changed". It reads every file in the plugin folder (any kind it cannot read is refused),
+refuses an import from outside the folder or of an undeclared package, and lists what the built
+`main.js` bundles, with the lines where a code rule matches, for a human look.
+
+It cannot see computed property access, indirect eval, or anything obfuscated, and it does not
+judge a dependency. A reviewer reads the source and the dependency list: the check prompts the
+review, it is never a verdict.
 
 ## Who approves
 
@@ -69,8 +81,11 @@ Plugin check comment; read the code for the rest.
 ### 4. Code
 
 - [ ] No dynamic code: `eval`, `new Function`, string timers, code loaded from an address,
-      `child_process`, workers, `vm`, native addons, WebAssembly without its source (checked;
-      also read for disguised forms, such as `globalThis['ev' + 'al']`).
+      `child_process`, workers, `vm`, native addons, WebAssembly without its source. The check
+      finds the plain forms only; read for the rest: `(0, eval)`, `globalThis['ev' + 'al']`,
+      `[].constructor.constructor`, `process['binding']`.
+- [ ] Every file the build bundles is the plugin's own or a declared dependency's: the comment's
+      **Bundled** line, and no `bundle-input` error.
 - [ ] No obfuscated, minified, generated or encoded source; every string means what it says.
 - [ ] Nothing that changes behaviour by the date, by an environment variable or by a server's
       answer beyond the provider's data.
@@ -81,10 +96,13 @@ Plugin check comment; read the code for the rest.
 
 - [ ] Every dependency is needed, pinned to one exact version, and its name is the package's own
       (no alias); `package-lock.json` is committed and from registry.npmjs.org only (checked).
-- [ ] No install script anywhere in the tree, but the SDK's own bundler, which CI never runs
-      (checked).
+- [ ] No install script anywhere in the tree, but the SDK's own bundler, which CI never runs.
+      The check reads the lockfile's `hasInstallScript`: that is the lockfile's claim, which an
+      author can edit. CI installs with `--ignore-scripts` everywhere, so it never matters there;
+      on your own machine, install the same way.
 - [ ] Each new dependency was looked at: its repository, its maintainers, its age, what it does
-      at import. Fewer is better; none is best.
+      at import, and the comment's **Needs a human look** lines in it. Fewer is better; none is
+      best.
 
 ### 6. Sign-in details
 
@@ -106,7 +124,9 @@ Plugin check comment; read the code for the rest.
 
 - [ ] No built file in the folder (checked). The `main.js` households get is the one CI builds
       from the merged source.
-- [ ] The two builds in the check match (`reproduced: yes`).
+- [ ] The two builds in the check match (`reproduced: yes`). Note the comment's **Build** line on
+      the commit you reviewed: the SHA-256 of `main.js`, of `manifest.json`, and of the source
+      folder. After the merge they are compared with the release's.
 
 ### 9. Resources
 
@@ -133,17 +153,52 @@ evidence for every item. The owner merges.
 
 ## After the merge
 
-`plugin-publish.yml` builds the merged source again, releases `<id>-<version>` with `main.js` and
-`manifest.json`, downloads both back to check their SHA-256, and rebuilds the catalogue; `pages.yml`
-refuses to publish a catalogue in which a released version's files changed. Check the release
-has exactly those two files and that `plugins.json` lists them with the same SHA-256.
+`plugin-publish.yml` builds the merged source again, in a job that runs no plugin code and no
+plugin test, releases `<id>-<version>` with `main.js` and `manifest.json`, downloads both back to
+check their SHA-256, and rebuilds the catalogue; `pages.yml` refuses to publish a catalogue in
+which a released version's files changed.
+
+Then compare, by hand, the release's notes (and the run's summary) with the **Build** line of the
+check on the commit you reviewed:
+
+- **Source folder equal, `main.js` equal**: households get what you reviewed. The build depends
+  only on the plugin's folder (its lockfile included) and the SDK it pins, so a merge commit that
+  differs from the reviewed one elsewhere (another plugin, the docs) builds the same bytes.
+- **Source folder different**: the folder changed after your review (a later commit). Review that
+  change; until then treat the release as unreviewed and unlist it (below).
+- **Source folder equal, `main.js` different**: the build is not what was checked: the build
+  environment differs, or something tampered with it. Unlist the plugin and find out why before
+  anything else.
+
+The release is published by the time you compare: the comparison finds a problem, it does not
+prevent one. Check also that the release has exactly those two files and that `plugins.json`
+lists them with the same SHA-256.
+
+## Unlisting a plugin
+
+Delete its folder in a pull request and merge it. Every push to `main` under `plugins/` rebuilds
+and deploys the catalogue, a release or no release, so the plugin leaves `plugins.json` within
+minutes (check the Pages run). Its releases stay: they are immutable once that setting is on, and
+Goaldy keeps the hashes it pinned. A household that installed it keeps the installed version
+running and gets no more updates from here; Goaldy raises no notice when a plugin leaves the
+catalogue (it drops the icon, nothing else), so for a harmful plugin, also tell households (a release note on the app, an issue)
+to remove it in Settings › Plugins.
+
+## How big the catalogue can be
+
+Goaldy reads at most 2 MiB of `plugins.json` and refuses the whole document past that. The
+catalogue builder stops the deploy at 1.5 MiB of exactly the bytes it writes. One version's entry
+is about 1 to 1.5 kB (its manifest, hashes, date and notes; notes up to 2,000 characters make it
+up to 3.5 kB). That is about 1,000 versions in all: 20 plugins listing the full 50 versions, or 200
+listing 5. Icons are files of their own and do not count.
 
 ## Settings the owner turns on by hand
 
 None of this is in a file; GitHub keeps it. In order:
 
 1. **Pages**: Settings › Pages › Source: GitHub Actions. The `github-pages` environment deploys
-   from `main` only (its default rule; keep it).
+   from `main` only (its default rule; keep it). **Never set a custom domain**: github.io would
+   answer with a redirect, Goaldy follows none, and every household's catalogue would stop.
 2. **Actions permissions**: Settings › Actions › General: Workflow permissions **Read repository
    contents** (each workflow asks for more where it needs it); **Allow GitHub Actions to create
    and approve pull requests** off; Actions **Allow actions created by GitHub** only (every action

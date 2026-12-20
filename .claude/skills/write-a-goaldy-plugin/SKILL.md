@@ -55,11 +55,16 @@ rm -rf node_modules dist
 
 In `package.json`, set `"name": "goaldy-plugin-<id>"`. Leave the rest.
 
+Node 22.18 or newer is needed (`node --version`): the tests run TypeScript as it is.
+
 Install the SDK. If `package.json` pins `"@goaldy/sdk": "0.0.0-unpublished"`, the SDK is not on
-npm yet: ask the person for an SDK tarball and run
+npm yet: ask the person for an SDK tarball (a `goaldy-sdk-<version>.tgz` they were given; there is
+no public one) and run
 `npm install --no-save --no-package-lock --ignore-scripts <path to the .tgz>` (never commit what
-that changes; if they have none, stop here and say so). Otherwise run `npm install`, which also
-writes `package-lock.json`: commit that.
+that changes; if they have none, stop here and say so). Otherwise run
+`npm install --ignore-scripts`, which also writes `package-lock.json`: commit that. Never install
+without `--ignore-scripts`: a dependency's install script would run on this machine. npm's audit
+lines ("N vulnerabilities") come from the SDK's own bundler and are expected.
 
 ## 3. The manifest, the texts, the destinations
 
@@ -104,16 +109,23 @@ of at most 256 px a side and 64 kB.
 - `check`: try the sign-in; return `{ ok: true, expires? }`, or throw `PluginError('sign-in', …)`.
 - `discover`: the accounts the sign-in sees, each `{ externalId, name, institution, kind,
   currencies, offers }`; `kind` is one of `checking`, `savings`, `credit`, `investment`,
-  `retirement`, `loan`. `externalId` must be stable and must not contain a sign-in value.
+  `retirement`, `loan`; `currencies` ISO codes such as `['USD']`. `externalId` must be stable and
+  must not contain a sign-in value. `offers` names the options the household may switch on or off
+  for that account (such as `'trades'`, `'cash'`; each reaches `sync` in `ctx.accounts[].sync`):
+  `[]` when there is nothing to choose, which is the usual case.
 - `sync`: for each account in `ctx.accounts` only, fetch from the last sync (or `historyFrom`) to
   today, overlapping a few days; drop anything dated before `historyFrom`; write it; return
-  `{ perAccount: [{ externalId, counts, warnings: [] }], accounts, state }`. Trades carry a stable
+  `{ perAccount: [{ externalId, counts, warnings: [] }], accounts, state }`. `counts` are the rows
+  sent, by kind (`{ trades: 1, valuations: 1 }`), repeats included. Trades carry a stable
   `externalId`. `state` holds only what the next sync needs (a date), never a sign-in value.
 - `ctx.progress('…')` between steps; `console.log` only for things that are not settings.
 
 `src/main.ts`: rename the class if you like; leave the rest.
 
-What each call takes (every field and answer: `node_modules/@goaldy/sdk/README.md`):
+What each call takes. Every field, and every trade `kind` (`buy`, `sell`, `dividend`, `reinvest`,
+`split`, `transfer_shares_in`, `transfer_shares_out`, `fx`): `docs/plugins/authoring.md`,
+"Writing to Goaldy"; the SDK's types (`node_modules/@goaldy/sdk/dist/*.d.ts`) are the source of
+truth.
 
 ```ts
 await ctx.goaldy.putValuations(link.accountId, [{ asOfDate: '2026-12-01', value: 1520.75 }])
@@ -121,11 +133,17 @@ await ctx.goaldy.postTransactions([{ accountId: link.accountId, date: '2026-12-0
 await ctx.goaldy.postTrade(link.accountId, { kind: 'buy', date: '2026-12-01', symbol: 'ABC', name: 'ABC Fund', quantity: 2, price: 250, externalId: 'tr-17' })
 ```
 
-A provider with no sign-in (as `plugins/sample`) has no settings, and `check` returns
-`{ ok: true }`; drop the template's `tokenOf`.
+A provider with no sign-in: `settings` is `[]`, `locales/en.json` holds `description` alone,
+`check` returns `{ ok: true }`, and the template's `tokenOf` and its sign-in test go. With no
+provider to call, `destinations.json` is `{ "network": [], "browser": [] }`.
 
-For a browser plugin, add `puppeteer-core` at one exact version (`npm install --save-exact
-puppeteer-core@<version>`) and copy the transport from authoring.md, "The browser".
+Import only the plugin's own files (`./api.ts`), Node's modules (`node:...`) and packages
+declared in `package.json`: the check refuses anything else, a path outside the folder included.
+A new dependency: `npm install --ignore-scripts --save-exact <name>@<version>` (an exact pin; the
+check refuses a range).
+
+For a browser plugin, add `puppeteer-core` the same way (`npm install --ignore-scripts
+--save-exact puppeteer-core@<version>`) and copy the transport from authoring.md, "The browser".
 
 ## 5. Tests
 
@@ -139,11 +157,22 @@ a fake `fetch`. Cover at least:
 - `sync` writes what it should to a connected account (`ctx.goaldy.valuations`, `.transactions`,
   `.trades`);
 - nothing is written for an account whose `historyFrom` is after the data;
-- a second `sync` with the same data writes nothing new.
+- a second `sync` with the same data writes nothing new: the fake keeps a repeat once, as Goaldy
+  does, so
+
+  ```ts
+  const ctx = testContext({ permissions, accounts: [linked] })
+  await provider.sync(ctx)
+  await provider.sync(ctx)
+  assert.equal(ctx.goaldy.trades.length, 1)   // and .valuations, .transactions
+  ```
 
 ```bash
 npm test
 ```
+
+Nothing type-checks the plugin (the build strips types without reading them): the tests are what
+catch a wrong field, so give every write a test.
 
 ## 6. Check and build
 
@@ -153,16 +182,20 @@ From the repository root, the same checks CI runs first:
 node scripts/plugin-check.mjs --plugin plugins/<id>
 ```
 
-Fix every `error`; answer every `warning` in the pull request. Until the SDK is on npm one error
-stays, `[sdk] @goaldy/sdk is pinned at 0.0.0-unpublished`: expected, nothing to fix. Then build, from inside the
-plugin folder (the bundle records paths relative to where the build runs):
+It prints one finding a line (`error`, `warning`, `info`) and the verdict last:
+`<id>: passes`, `<id>: FAILS, N errors`, or, until the SDK is on npm,
+`<id>: FAILS only on the unpublished SDK pin`: expected, nothing to fix (the exit code is 1 then
+too). Fix every `error`; answer every `warning` in the pull request. `--json` prints the full
+report. Then build, from inside the plugin folder (the bundle records paths relative to where the
+build runs), into a folder of its own:
 
 ```bash
 cd plugins/<id>
-npx goaldy-plugin build . --out /tmp/<id>-build
+out=$(mktemp -d)
+npx goaldy-plugin build . --out "$out"
 ```
 
-A failure names the field. Delete `/tmp/<id>-build` afterwards.
+A failure names the field. Delete `$out` afterwards.
 
 ## 7. Try it in the person's Goaldy
 
