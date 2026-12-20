@@ -1,0 +1,14 @@
+{
+  "name": "goaldy-plugin-my-plugin",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "build": "goaldy-plugin build"
+  },
+  "devDependencies": {
+    "@goaldy/sdk": "0.0.0-unpublished"
+  }
+}
