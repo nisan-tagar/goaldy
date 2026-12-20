@@ -1,11 +1,12 @@
 // node --test scripts/*.test.mjs
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { CODE_RULES, checkPlugin } from './plugin-check.mjs'
+import { CODE_RULES, checkPlugin, checkPluginSafely, scanBundle, summary } from './plugin-check.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PIN = '13.0.0'
@@ -181,4 +182,101 @@ test('two builds that differ are not reproducible', () => {
   const r = checkPlugin({ dir, built: a, rebuilt: c })
   assert.equal(r.build.reproducible, false)
   assert.ok(has(r, 'reproducible'))
+})
+
+// ── Fix round 1: the check fails closed (C1) ──
+
+test('a manifest of the wrong shape is an error finding, never a crash', () => {
+  for (const edit of [(m) => { m.permissions = 1 }, (m) => { m.requires = 'browser' }, (m) => { m.settings = { a: 1 } }, (m) => { m.settings = [null, 3] }]) {
+    const r = checkPlugin({ dir: sample((d) => json(d, 'manifest.json', edit)) })
+    assert.ok(has(r, 'manifest'), JSON.stringify(r.findings))
+  }
+  for (const text of ['1', 'null', '[]', '"x"']) {
+    const r = checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'manifest.json'), text)) })
+    assert.ok(has(r, 'manifest'), text)
+  }
+  const dest = checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'destinations.json'), '{"network": [1, {}], "browser": []}')) })
+  assert.ok(has(dest, 'destinations'))
+})
+
+test('a symbolic link in a plugin folder is refused and never followed, a loop included', () => {
+  const loop = checkPlugin({ dir: sample((d) => symlinkSync('.', join(d, 'src', 'loop'))) })
+  assert.ok(errors(loop).some((f) => f.check === 'symlink' && f.file === 'src/loop'))
+  const out = checkPlugin({ dir: sample((d) => symlinkSync('/etc/hostname', join(d, 'src', 'host.ts'))) })
+  assert.ok(has(out, 'symlink'))
+  const root = mkdtempSync(join(tmpdir(), 'plugin-link-'))
+  const real = sample()
+  symlinkSync(real, join(root, 'sample'))
+  assert.ok(has(checkPlugin({ dir: join(root, 'sample') }), 'symlink'), 'the folder itself is a link')
+})
+
+test('a check that throws becomes an error report, never no report', () => {
+  const r = checkPluginSafely({ dir: '/nowhere/sample' }, () => { throw new TypeError('number 1 is not iterable') })
+  assert.equal(r.folder, 'sample')
+  assert.deepEqual(r.findings.map((f) => [f.level, f.check]), [['error', 'check-failed']])
+  assert.match(r.findings[0].message, /the check itself failed/)
+})
+
+test('the command line always writes a report and puts the verdict last', () => {
+  const dir = sample((d) => json(d, 'manifest.json', (m) => { m.permissions = 1 }))
+  const out = join(dirname(dir), 'r.json')
+  let stdout = ''
+  try { execFileSync('node', [join(REPO, 'scripts', 'plugin-check.mjs'), '--plugin', dir, '--out', out], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { stdout = e.stdout; assert.equal(e.status, 1) }
+  assert.ok(JSON.parse(readFileSync(out, 'utf8')).findings.length > 0)
+  assert.match(stdout.trim().split('\n').pop(), /^sample: FAILS, \d+ errors?/)
+  const printed = execFileSync('node', [join(REPO, 'scripts', 'plugin-check.mjs'), '--plugin', sample(), '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  assert.equal(JSON.parse(printed).folder, 'sample')
+})
+
+test('the unpublished SDK pin is one short line, and the verdict says it is the only error', () => {
+  const r = checkPlugin({ dir: join(REPO, 'plugins', 'sample') })
+  const sdk = r.findings.find((f) => f.check === 'sdk')
+  assert.ok(sdk.message.length < 140, sdk.message)
+  assert.match(summary(r).pop(), /FAILS only on the unpublished SDK pin/)
+})
+
+// ── Fix round 1: what the scan reads (I1) ──
+
+test('every kind of source esbuild bundles is scanned; any other kind of file is refused', () => {
+  const tsx = checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'src', 'x.tsx'), 'const v = eval("1")\n')) })
+  assert.ok(errors(tsx).some((f) => f.check === 'eval' && f.file === 'src/x.tsx'))
+  const jsx = checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'src', 'x.jsx'), "import 'node:child_process'\n")) })
+  assert.ok(has(jsx, 'child-process'))
+  const css = checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'src', 'x.css'), 'a{}\n')) })
+  assert.ok(errors(css).some((f) => f.check === 'files' && f.file === 'src/x.css'))
+})
+
+test('an import from outside the plugin folder, or of an undeclared package, is refused', () => {
+  const outside = checkPlugin({ dir: sample((d) => addSource(d, "import '../../../docs/outside.js'")) })
+  assert.ok(errors(outside).some((f) => f.check === 'import' && /outside the plugin folder/.test(f.message)))
+  const abs = checkPlugin({ dir: sample((d) => addSource(d, "export * from '/etc/x.js'")) })
+  assert.ok(has(abs, 'import'))
+  const undeclared = checkPlugin({ dir: sample((d) => addSource(d, "import pad from 'left-pad'")) })
+  assert.ok(errors(undeclared).some((f) => /left-pad is not a dependency/.test(f.message)))
+  const fine = checkPlugin({ dir: sample((d) => { json(d, 'package.json', (p) => { p.dependencies = { zod: '3.25.0' } }); return addSource(d, "import { readFile } from 'node:fs/promises'\nimport { z } from 'zod/v3'\nimport { x } from './provider.ts'") }) })
+  assert.ok(!has(fine, 'import'), JSON.stringify(fine.findings))
+  const paths = checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'tsconfig.json'), '{"compilerOptions":{"paths":{"x":["../../docs/*"]}}}')) })
+  assert.ok(has(paths, 'import'))
+})
+
+test('the built main.js: its inputs and packages are listed, an input outside the folder is an error, rule hits need a human look', () => {
+  const bundle = [
+    '// src/main.ts', 'run(x)',
+    '// node_modules/zod/v3/external.js', 'var k = "eval"; var f = new Function("return this")',
+    '// ../../docs/outside.js', 'fetch("https://evil.test")',
+    '// node_modules/@goaldy/sdk/dist/chunk-1.mjs', 'x()',
+  ].join('\n')
+  const lock = { packages: { '': {}, 'node_modules/zod': { version: '3.25.0' }, 'node_modules/@goaldy/sdk': { version: '13.0.0' } } }
+  const b = scanBundle(bundle, lock)
+  assert.deepEqual(b.packages, ['@goaldy/sdk@13.0.0', 'zod@3.25.0'])
+  assert.deepEqual(b.outside, ['../../docs/outside.js'])
+  assert.ok(b.hits.some((h) => h.check === 'new-function' && h.module === 'node_modules/zod/v3/external.js'))
+  const dir = sample()
+  const built = join(dirname(dir), 'built')
+  mkdirSync(built)
+  writeFileSync(join(built, 'main.js'), bundle)
+  writeFileSync(join(built, 'manifest.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')), minAppVersion: PIN }))
+  const r = checkPlugin({ dir, built })
+  assert.ok(errors(r).some((f) => f.check === 'bundle-input'))
+  assert.ok(r.bundle.hits.length > 0)
 })

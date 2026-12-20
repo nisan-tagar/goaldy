@@ -9,7 +9,7 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/lib/**']
+    paths: ['site/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**']
   workflow_dispatch:
   workflow_call:
 
@@ -43,8 +43,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/releases"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft == false) | {tag_name, published_at, body}' | jq -s . > "$RUNNER_TEMP/releases.json"
-          for dir in plugins/*/; do
-            id=$(basename "$dir")
+          # Only plain folders, from git's record: a link under plugins/ stops the deploy.
+          node scripts/plugin-ids.mjs --repo . --all > "$RUNNER_TEMP/set.json"
+          if [ "$(jq '.problems | length' "$RUNNER_TEMP/set.json")" != 0 ]; then
+            jq -r '.problems[] | "::error::\(.message)"' "$RUNNER_TEMP/set.json"; exit 1
+          fi
+          for id in $(jq -r '.ids[]' "$RUNNER_TEMP/set.json"); do
             [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue
             for tag in $(jq -r --arg id "$id" '.[].tag_name | select(startswith($id + "-"))' "$RUNNER_TEMP/releases.json"); do
               [[ "${tag#"$id"-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || continue
