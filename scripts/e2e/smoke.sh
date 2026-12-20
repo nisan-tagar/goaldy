@@ -173,7 +173,14 @@ export SMOKE_TOKEN
 printf 's#%s#[api-token]#g\n' "$SMOKE_TOKEN" >> "$T/mask.sed"
 expect_match household.tokens_printed "${#SETUP_TOKEN}:${#SMOKE_TOKEN}" '^[1-9][0-9]*:[1-9][0-9]*$'
 PASSWORD="Smoke-$(openssl rand -hex 12)"
-api POST /api/setup none "$(node -e 'process.stdout.write(JSON.stringify({ setupToken: process.argv[1], workspaceName: "Smoke test", name: "Smoke", email: "smoke@example.test", password: process.argv[2] }))' "$SETUP_TOKEN" "$PASSWORD")"
+# Goaldy can print a second setup token after the first (each boot of a module that runs
+# ensureReady prints one, and only the last works): on 401, read the logs again and retry.
+for attempt in 1 2 3 4 5; do
+  api POST /api/setup none "$(node -e 'process.stdout.write(JSON.stringify({ setupToken: process.argv[1], workspaceName: "Smoke test", name: "Smoke", email: "smoke@example.test", password: process.argv[2] }))' "$SETUP_TOKEN" "$PASSWORD")"
+  [ "$STATUS" = 401 ] || break
+  sleep 2
+  SETUP_TOKEN=$(dc logs --no-color --no-log-prefix goaldy 2>/dev/null | grep -A1 'Setup token' | tail -1 | tr -d ' \r')
+done
 expect_eq household.created "$STATUS" 200
 api GET /api/accounts
 expect_eq household.api_token_works "$STATUS" 200
