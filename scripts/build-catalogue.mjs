@@ -13,8 +13,14 @@
  * version it lists whose files differ from the release's is a tampered release, and nothing is
  * written. The document is exactly what Goaldy's catalogue schema accepts
  * (docs/plugins/authoring.md, "How a plugin reaches a household").
+ *
+ * Only a plain folder is a plugin, by lstat: a symbolic link under plugins/ is never followed or
+ * listed, and an icon must be a plain file. The size checked is that of the exact bytes written
+ * (compact JSON), against CATALOGUE_BUDGET_BYTES: three quarters of the 2 MiB Goaldy reads
+ * (apps/web/lib/server/plugins/catalogue.ts in the app: CATALOGUE_MAX_BYTES = 2 * 1024 * 1024).
+ * Past it the publish stops; past the 2 MiB itself every Goaldy would refuse the whole catalogue.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -26,10 +32,16 @@ import {
 export const DEFAULT_ORIGIN = 'https://nisan-tagar.github.io/goaldy'
 const SOURCE_BASE = 'https://github.com/nisan-tagar/goaldy/tree/main/plugins/'
 const NOTES_MAX = 2000
+/** Where the publish stops: well under the CATALOGUE_MAX_BYTES Goaldy reads. */
+export const CATALOGUE_BUDGET_BYTES = Math.floor(CATALOGUE_MAX_BYTES * 0.75)
+/** Where it warns. */
+const CATALOGUE_WARN_BYTES = Math.floor(CATALOGUE_MAX_BYTES * 0.5)
 
 export class CatalogueError extends Error {}
 
-const isDir = (p) => { try { return statSync(p).isDirectory() } catch { return false } }
+/** A plain folder, never a link to one. */
+const isDir = (p) => { const st = lstatSync(p, { throwIfNoEntry: false }); return st !== undefined && st.isDirectory() }
+const isFile = (p) => { const st = lstatSync(p, { throwIfNoEntry: false }); return st !== undefined && st.isFile() }
 
 /** The plugin ids: folders of `pluginsDir` named as a plugin id, sorted. */
 export function pluginIds(pluginsDir) {
@@ -44,8 +56,8 @@ export function versionOfTag(tag, id) {
 }
 
 function readBounded(path, max, what) {
-  if (!existsSync(path)) throw new CatalogueError(`${what} is missing`)
-  const size = statSync(path).size
+  if (!isFile(path)) throw new CatalogueError(`${what} is missing, or not a plain file`)
+  const size = lstatSync(path).size
   if (size > max) throw new CatalogueError(`${what} is ${size} bytes, over ${max}`)
   return readFileSync(path)
 }
@@ -55,7 +67,7 @@ function readBounded(path, max, what) {
  * must not be published: an asset over its limit, a manifest that names another plugin or version,
  * a bad icon, a release whose files differ from what the published catalogue lists.
  */
-export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = null, origin = DEFAULT_ORIGIN, now = new Date() }) {
+export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = null, origin = DEFAULT_ORIGIN, now = new Date(), budget = CATALOGUE_BUDGET_BYTES }) {
   const tags = isDir(releasesDir) ? readdirSync(releasesDir).filter((t) => isDir(join(releasesDir, t))) : []
   const metaByTag = new Map(meta.map((r) => [r.tag_name, r]))
   const before = new Map()
@@ -98,7 +110,7 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
       versions.length = VERSIONS_MAX
     }
     const iconFile = join(pluginsDir, id, versions[0].manifest.icon)
-    if (!existsSync(iconFile)) throw new CatalogueError(`${id}: its icon ${versions[0].manifest.icon} is not in plugins/${id}/`)
+    if (!isFile(iconFile)) throw new CatalogueError(`${id}: its icon ${versions[0].manifest.icon} is missing from plugins/${id}/, or not a plain file`)
     const icon = readFileSync(iconFile)
     const bad = iconProblem(icon)
     if (bad) throw new CatalogueError(`${id}: its icon ${bad}`)
@@ -112,16 +124,18 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
   }
   if (plugins.length > PLUGINS_MAX) throw new CatalogueError(`${plugins.length} plugins, over ${PLUGINS_MAX}`)
   const catalogue = { schemaVersion: 1, generatedAt: now.toISOString(), plugins }
-  const size = Buffer.byteLength(JSON.stringify(catalogue))
-  if (size > CATALOGUE_MAX_BYTES) throw new CatalogueError(`plugins.json would be ${size} bytes, over ${CATALOGUE_MAX_BYTES}`)
-  return { catalogue, icons, warnings }
+  const text = `${JSON.stringify(catalogue)}\n`
+  const bytes = Buffer.byteLength(text)
+  if (bytes > budget) throw new CatalogueError(`plugins.json would be ${bytes} bytes, over the budget of ${budget} (Goaldy reads at most ${CATALOGUE_MAX_BYTES}): list fewer versions a plugin; nothing is published`)
+  if (bytes > CATALOGUE_WARN_BYTES) warnings.push(`plugins.json is ${bytes} bytes, past half of the ${CATALOGUE_MAX_BYTES} Goaldy reads`)
+  return { catalogue, icons, warnings, text, bytes }
 }
 
-/** Writes `<out>/plugins.json` and `<out>/plugins/icons/<id>.png`. */
-export function writeCatalogue(out, { catalogue, icons }) {
+/** Writes `<out>/plugins.json`, exactly the bytes measured, and `<out>/plugins/icons/<id>.png`. */
+export function writeCatalogue(out, { text, icons }) {
   mkdirSync(join(out, 'plugins', 'icons'), { recursive: true })
   for (const [id, bytes] of icons) writeFileSync(join(out, 'plugins', 'icons', `${id}.png`), bytes)
-  writeFileSync(join(out, 'plugins.json'), `${JSON.stringify(catalogue, null, 2)}\n`)
+  writeFileSync(join(out, 'plugins.json'), text)
 }
 
 function main() {
@@ -144,7 +158,7 @@ function main() {
     for (const w of built.warnings) process.stderr.write(`warning: ${w}\n`)
     writeCatalogue(values.out, built)
     const n = built.catalogue.plugins.reduce((s, p) => s + p.versions.length, 0)
-    process.stdout.write(`plugins.json: ${built.catalogue.plugins.length} plugins, ${n} versions\n`)
+    process.stdout.write(`plugins.json: ${built.catalogue.plugins.length} plugins, ${n} versions, ${built.bytes} bytes of ${CATALOGUE_BUDGET_BYTES}\n`)
   } catch (e) {
     if (!(e instanceof CatalogueError)) throw e
     process.stderr.write(`build-catalogue: ${e.message}\n`)

@@ -1,13 +1,13 @@
 // node --test scripts/*.test.mjs
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { deflateSync } from 'node:zlib'
-import { CatalogueError, buildCatalogue, versionOfTag, writeCatalogue } from './build-catalogue.mjs'
-import { versionBelow } from './lib/plugin-rules.mjs'
+import { CATALOGUE_BUDGET_BYTES, CatalogueError, buildCatalogue, versionOfTag, writeCatalogue } from './build-catalogue.mjs'
+import { CATALOGUE_MAX_BYTES, versionBelow } from './lib/plugin-rules.mjs'
 
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 
@@ -146,4 +146,29 @@ test('the written files: plugins.json and the icon beside it', () => {
   writeCatalogue(out, built)
   assert.deepEqual(JSON.parse(readFileSync(join(out, 'plugins.json'), 'utf8')), JSON.parse(JSON.stringify(built.catalogue)))
   assert.deepEqual(readFileSync(join(out, 'plugins', 'icons', 'example.png')), png())
+})
+
+// ── Fix round 1 ──
+
+test('the size checked is exactly the bytes written, against a budget well under Goaldy\'s limit (I3)', () => {
+  const f = fixture({ releases: Array.from({ length: 20 }, (_, i) => [`example-1.0.${i}`, manifest('example', `1.0.${i}`)]) })
+  const built = buildCatalogue(f)
+  const out = join(f.root, 'site')
+  writeCatalogue(out, built)
+  assert.equal(statSync(join(out, 'plugins.json')).size, built.bytes)
+  assert.ok(CATALOGUE_BUDGET_BYTES <= CATALOGUE_MAX_BYTES * 0.8, 'a margin under the 2 MiB Goaldy reads')
+  // At the boundary: a budget of exactly the size passes, one byte less fails with one clear line.
+  assert.equal(buildCatalogue({ ...f, budget: built.bytes }).bytes, built.bytes)
+  assert.throws(() => buildCatalogue({ ...f, budget: built.bytes - 1 }), (e) => e instanceof CatalogueError && /plugins\.json would be \d+ bytes, over the budget of \d+/.test(e.message))
+})
+
+test('a plugin folder that is a symbolic link is never listed, and a linked icon is refused (C1)', () => {
+  const f = fixture({ releases: [['example-1.0.0', manifest('example', '1.0.0')], ['evil-1.0.0', manifest('evil', '1.0.0')]] })
+  symlinkSync(join(f.pluginsDir, 'example'), join(f.pluginsDir, 'evil'))
+  assert.deepEqual(buildCatalogue(f).catalogue.plugins.map((p) => p.id), ['example'])
+  const g = fixture({ releases: [['example-1.0.0', manifest('example', '1.0.0')]] })
+  const icon = join(g.pluginsDir, 'example', 'icon.png')
+  const real = join(g.root, 'real.png'); writeFileSync(real, readFileSync(icon))
+  rmSync(icon); symlinkSync(real, icon)
+  assert.throws(() => buildCatalogue(g), /icon .*not a plain file/)
 })
