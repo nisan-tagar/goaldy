@@ -47,13 +47,13 @@ jobs:
           set -euo pipefail
           node scripts/plugin-ids.mjs --repo . --all > "$RUNNER_TEMP/set.json"
           if [ "$(jq '.problems | length' "$RUNNER_TEMP/set.json")" != 0 ]; then
-            jq -r '.problems[] | "::error::\(.message)"' "$RUNNER_TEMP/set.json"; exit 1
+            jq -r '.problems[] | "::error::" + (.message | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub("::"; ": :"))' "$RUNNER_TEMP/set.json"; exit 1
           fi
           echo '[]' > "$RUNNER_TEMP/versions.json"
           for id in $(jq -r '.ids[]' "$RUNNER_TEMP/set.json"); do
             [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue   # _template is never published
             version=$(jq -r .version "plugins/$id/manifest.json")
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::$id: version $version is not a version"; exit 1; }
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::$id: its manifest's version is not a version"; exit 1; }
             tag="$id-$version"
             # Only this call has the token, and it only reads.
             if GH_TOKEN="$TOKEN" gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "$tag: released"; continue; fi

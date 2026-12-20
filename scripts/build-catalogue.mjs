@@ -19,6 +19,11 @@
  * (compact JSON), against CATALOGUE_BUDGET_BYTES: three quarters of the 2 MiB Goaldy reads
  * (apps/web/lib/server/plugins/catalogue.ts in the app: CATALOGUE_MAX_BYTES = 2 * 1024 * 1024).
  * Past it the publish stops; past the 2 MiB itself every Goaldy would refuse the whole catalogue.
+ *
+ * Never an empty or a silently shrunk catalogue: a plugin listed now drops out only when its
+ * folder is gone (`dropped`, for the run's summary); one whose folder remains with no release
+ * found stops the deploy. An empty catalogue replaces a non-empty one only when this push deleted
+ * the last plugin folder (--removed: the ids whose folders the push deleted).
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -67,7 +72,7 @@ function readBounded(path, max, what) {
  * must not be published: an asset over its limit, a manifest that names another plugin or version,
  * a bad icon, a release whose files differ from what the published catalogue lists.
  */
-export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = null, origin = DEFAULT_ORIGIN, now = new Date(), budget = CATALOGUE_BUDGET_BYTES }) {
+export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = null, origin = DEFAULT_ORIGIN, now = new Date(), budget = CATALOGUE_BUDGET_BYTES, removed = [] }) {
   const tags = isDir(releasesDir) ? readdirSync(releasesDir).filter((t) => isDir(join(releasesDir, t))) : []
   const metaByTag = new Map(meta.map((r) => [r.tag_name, r]))
   const before = new Map()
@@ -122,13 +127,25 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
     const [id, version] = key.split('@')
     if (!seenTags.has(`${id}-${version}`)) warnings.push(`${key} was listed and has no release now: it is no longer listed`)
   }
+  const listedNow = [...new Set((previous?.plugins ?? []).map((p) => p?.id))].filter((id) => typeof id === 'string' && PLUGIN_ID_PATTERN.test(id))
+  const kept = new Set(plugins.map((p) => p.id))
+  const dropped = []
+  for (const id of listedNow.sort()) {
+    if (kept.has(id)) continue
+    if (isDir(join(pluginsDir, id))) throw new CatalogueError(`${id} is listed now, plugins/${id}/ still exists, and no release of it was found: nothing is published`)
+    dropped.push(id)
+  }
+  if (plugins.length === 0 && listedNow.length > 0) {
+    const lastDeletedHere = pluginIds(pluginsDir).length === 0 && dropped.some((id) => removed.includes(id))
+    if (!lastDeletedHere) throw new CatalogueError(`plugins.json would be empty, and the published one lists ${listedNow.length} plugins: nothing is published (only the push that deletes the last plugin folder publishes an empty catalogue)`)
+  }
   if (plugins.length > PLUGINS_MAX) throw new CatalogueError(`${plugins.length} plugins, over ${PLUGINS_MAX}`)
   const catalogue = { schemaVersion: 1, generatedAt: now.toISOString(), plugins }
   const text = `${JSON.stringify(catalogue)}\n`
   const bytes = Buffer.byteLength(text)
   if (bytes > budget) throw new CatalogueError(`plugins.json would be ${bytes} bytes, over the budget of ${budget} (Goaldy reads at most ${CATALOGUE_MAX_BYTES}): list fewer versions a plugin; nothing is published`)
   if (bytes > CATALOGUE_WARN_BYTES) warnings.push(`plugins.json is ${bytes} bytes, past half of the ${CATALOGUE_MAX_BYTES} Goaldy reads`)
-  return { catalogue, icons, warnings, text, bytes }
+  return { catalogue, icons, warnings, text, bytes, dropped }
 }
 
 /** Writes `<out>/plugins.json`, exactly the bytes measured, and `<out>/plugins/icons/<id>.png`. */
@@ -142,7 +159,7 @@ function main() {
   const { values } = parseArgs({
     options: {
       releases: { type: 'string' }, plugins: { type: 'string' }, out: { type: 'string' },
-      meta: { type: 'string' }, previous: { type: 'string' }, origin: { type: 'string' },
+      meta: { type: 'string' }, previous: { type: 'string' }, origin: { type: 'string' }, removed: { type: 'string' },
     },
   })
   if (!values.releases || !values.plugins || !values.out) {
@@ -154,7 +171,9 @@ function main() {
     const built = buildCatalogue({
       releasesDir: values.releases, pluginsDir: values.plugins,
       meta: readJson(values.meta) ?? [], previous: readJson(values.previous), origin: values.origin ?? DEFAULT_ORIGIN,
+      removed: values.removed && existsSync(values.removed) ? readFileSync(values.removed, 'utf8').split('\n').filter((id) => PLUGIN_ID_PATTERN.test(id)) : [],
     })
+    for (const id of built.dropped) process.stdout.write(`dropped: ${id} (its folder is gone)\n`)
     for (const w of built.warnings) process.stderr.write(`warning: ${w}\n`)
     writeCatalogue(values.out, built)
     const n = built.catalogue.plugins.reduce((s, p) => s + p.versions.length, 0)

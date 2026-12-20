@@ -87,3 +87,21 @@ test('nothing under plugins/ changed: no plugin, not touched', () => {
   const s = pluginSet({ repo: root, base, head: 'HEAD' })
   assert.deepEqual([s.ids, s.problems, s.touched], [[], [], false])
 })
+
+test('a name with a newline is a problem whose message holds no line break (fix round 2)', () => {
+  const { root, base } = repo((r) => put(r, 'plugins/a\n::warning::spoof/manifest.json'))
+  const s = pluginSet({ repo: root, base, head: 'HEAD' })
+  assert.equal(s.problems.length, 1)
+  assert.doesNotMatch(s.problems[0].message, /[\r\n]/)
+  assert.ok(!s.problems[0].id.includes('\n'))
+})
+
+test('plugins/ itself as a symbolic link is a problem, and the change touches plugins (fix round 2)', () => {
+  const { root, base } = repo((r) => { git(r, 'rm', '-rq', 'plugins'); symlinkSync('docs', join(r, 'plugins')) })
+  const s = pluginSet({ repo: root, base, head: 'HEAD' })
+  assert.deepEqual(s.problems.map((p) => p.id), ['plugins'])
+  assert.match(s.problems[0].message, /plugins is a symbolic link/)
+  assert.equal(s.touched, true)
+  assert.deepEqual(s.ids, [])
+  assert.deepEqual(pluginSet({ repo: root, head: 'HEAD', all: true }).problems.map((p) => p.id), ['plugins'])
+})

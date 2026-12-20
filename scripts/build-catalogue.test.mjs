@@ -172,3 +172,23 @@ test('a plugin folder that is a symbolic link is never listed, and a linked icon
   rmSync(icon); symlinkSync(real, icon)
   assert.throws(() => buildCatalogue(g), /icon .*not a plain file/)
 })
+
+// ── Fix round 2: never an empty or silently shrunk catalogue ──
+
+const listed = (...ids) => ({ plugins: ids.map((id) => ({ id, versions: [] })) })
+
+test('a plugin whose folder is gone drops out and is named; one whose folder remains may not drop out', () => {
+  const f = fixture({ releases: [['example-1.0.0', manifest('example', '1.0.0')]] })
+  assert.deepEqual(buildCatalogue({ ...f, previous: listed('example', 'gone') }).dropped, ['gone'])
+  const g = fixture({ plugins: ['example', 'kept'], releases: [['example-1.0.0', manifest('example', '1.0.0')]] })
+  assert.throws(() => buildCatalogue({ ...g, previous: listed('example', 'kept') }), (e) => e instanceof CatalogueError && /kept is listed now, plugins\/kept\/ still exists/.test(e.message))
+})
+
+test('an empty catalogue replaces a non-empty one only when the push deleted the last plugin folder', () => {
+  const f = fixture({ plugins: [], releases: [] })
+  assert.throws(() => buildCatalogue({ ...f, previous: listed('example') }), (e) => e instanceof CatalogueError && /would be empty/.test(e.message))
+  assert.throws(() => buildCatalogue({ ...f, previous: listed('example'), removed: ['other'] }), /would be empty/)
+  const ok = buildCatalogue({ ...f, previous: listed('example'), removed: ['example'] })
+  assert.deepEqual([ok.catalogue.plugins, ok.dropped], [[], ['example']])
+  assert.equal(buildCatalogue({ ...f }).catalogue.plugins.length, 0, 'no catalogue before: empty is fine')
+})

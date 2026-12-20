@@ -45,7 +45,21 @@ function entries(repo, rev, path, recursive = false) {
 
 const what = { link: 'a symbolic link', file: 'a file, not a folder', submodule: 'a submodule (a gitlink)' }
 
+/**
+ * A name from the tree, as it may be printed: a git path can hold a newline, which in a workflow
+ * log would start a workflow command. JSON's escapes leave no line break or control; at most 80.
+ */
+export const shown = (name) => {
+  const s = JSON.stringify(String(name)).slice(1, -1)
+  return s.length > 80 ? `${s.slice(0, 77)}...` : s
+}
+
 export function pluginSet({ repo, base = null, head = 'HEAD', all = false }) {
+  // plugins/ itself must be a plain folder: a link there would swap every plugin at once.
+  const top = entries(repo, head, 'plugins').find((e) => e.name === 'plugins')
+  if (top && top.kind !== 'folder') {
+    return { ids: [], removed: [], problems: [{ id: 'plugins', message: `plugins is ${what[top.kind]}: it must be a plain folder` }], touched: true }
+  }
   const atHead = new Map(entries(repo, head, 'plugins/').map((e) => [e.name.slice('plugins/'.length), e.kind]))
   const atBase = base ? new Map(entries(repo, base, 'plugins/').map((e) => [e.name.slice('plugins/'.length), e.kind])) : new Map()
   let names
@@ -61,12 +75,12 @@ export function pluginSet({ repo, base = null, head = 'HEAD', all = false }) {
   for (const name of names) {
     const kind = atHead.get(name)
     if (kind === undefined) { if (atBase.get(name) === 'folder') removed.push(name); continue }
-    if (!FOLDER_PATTERN.test(name)) { problems.push({ id: name, message: `plugins/${name} is not a plugin id (lowercase letters, digits and dashes, up to 64)` }); continue }
+    if (!FOLDER_PATTERN.test(name)) { problems.push({ id: shown(name), message: `plugins/${shown(name)} is not a plugin id (lowercase letters, digits and dashes, up to 64)` }); continue }
     if (kind !== 'folder') { problems.push({ id: name, message: `plugins/${name} is ${what[kind]}: only a plain folder can be a plugin` }); continue }
     ids.push(name)
     for (const e of entries(repo, head, `plugins/${name}/`, true)) {
-      if (e.kind === 'link' || e.kind === 'submodule') problems.push({ id: name, message: `${e.name} is ${what[e.kind]}: a plugin folder holds plain files only` })
-      else if (e.kind === 'folder' && e.name.split('/').pop() === 'node_modules') problems.push({ id: name, message: `${e.name} is committed: dependencies come from the lockfile, never from the repository` })
+      if (e.kind === 'link' || e.kind === 'submodule') problems.push({ id: name, message: `${shown(e.name)} is ${what[e.kind]}: a plugin folder holds plain files only` })
+      else if (e.kind === 'folder' && e.name.split('/').pop() === 'node_modules') problems.push({ id: name, message: `${shown(e.name)} is committed: dependencies come from the lockfile, never from the repository` })
     }
   }
   return { ids, removed, problems, touched }

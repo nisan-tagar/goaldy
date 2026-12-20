@@ -32,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
@@ -46,7 +47,7 @@ jobs:
           # Only plain folders, from git's record: a link under plugins/ stops the deploy.
           node scripts/plugin-ids.mjs --repo . --all > "$RUNNER_TEMP/set.json"
           if [ "$(jq '.problems | length' "$RUNNER_TEMP/set.json")" != 0 ]; then
-            jq -r '.problems[] | "::error::\(.message)"' "$RUNNER_TEMP/set.json"; exit 1
+            jq -r '.problems[] | "::error::" + (.message | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub("::"; ": :"))' "$RUNNER_TEMP/set.json"; exit 1
           fi
           for id in $(jq -r '.ids[]' "$RUNNER_TEMP/set.json"); do
             [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue
@@ -62,9 +63,20 @@ jobs:
             *) echo "::error::the published catalogue answered $code: cannot check the releases against it"; exit 1 ;;
           esac
       - name: Build the catalogue
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
+          set -euo pipefail
+          # The plugin folders this push deleted: only such a push may empty the catalogue.
+          : > "$RUNNER_TEMP/removed.txt"
+          if [ -n "${BEFORE:-}" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
+            git diff --name-only -z --no-renames --diff-filter=D "$BEFORE" "$GITHUB_SHA" -- plugins/ | tr '\0' '\n' \
+              | sed -n 's#^plugins/\([a-z0-9][a-z0-9-]\{0,63\}\)/.*#\1#p' | sort -u > "$RUNNER_TEMP/removed.txt"
+          fi
           node scripts/build-catalogue.mjs --releases "$RUNNER_TEMP/releases" --plugins plugins --out site \
-            --meta "$RUNNER_TEMP/releases.json" --previous "$RUNNER_TEMP/previous.json"
+            --meta "$RUNNER_TEMP/releases.json" --previous "$RUNNER_TEMP/previous.json" --removed "$RUNNER_TEMP/removed.txt" | tee "$RUNNER_TEMP/catalogue.txt"
+          # A shrink is named: each plugin that left the catalogue, its folder gone.
+          grep '^dropped: ' "$RUNNER_TEMP/catalogue.txt" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
