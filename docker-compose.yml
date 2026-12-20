@@ -14,10 +14,93 @@ services:
       # rest. Without it, enabling two-factor authentication is refused:
       #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      # Plugins (optional, the `plugins` profile below): the key the plugin host
+      # signs in with. Empty, Goaldy opens no socket and plugins are off. Set it
+      # once in .env; both services read it. docs/plugins/install.md.
+      GOALDY_PLUGIN_HOST_KEY: ${GOALDY_PLUGIN_HOST_KEY:-}
     volumes:
       - goaldy-data:/data
+      # The plugin host's socket (only opened with a key). Shared with the
+      # plugin host, nothing else.
+      - goaldy-plugins-socket:/run/goaldy-plugins
     restart: unless-stopped
+
+  # The plugin host: runs plugin jobs next to Goaldy. Off unless its profile is
+  # on: put
+  #   COMPOSE_PROFILES=plugins
+  # in .env beside the key, and every docker compose command (up, pull, restart,
+  # down) includes it. It reaches Goaldy through the socket volume; it never
+  # mounts goaldy-data, and it is not on Goaldy's network: its own (`plugins`)
+  # has the internet and no Goaldy. A plugin's calls to Goaldy go through the
+  # host; at the network level a plugin can still open a connection to a port
+  # Goaldy publishes, and holds no credential that works there.
+  plugin-host:
+    profiles: ["plugins"]
+    # A released image (or :vX.Y.Z, a version the host was published at).
+    # GOALDY_PLUGIN_HOST_IMAGE in .env names another; the browser layer
+    # (docker-compose.browser.yml) builds on whatever this names.
+    image: ${GOALDY_PLUGIN_HOST_IMAGE:-ghcr.io/nisan-tagar/goaldy-plugin-host:latest}
+    environment:
+      # The same key as Goaldy's, from .env (the default). Unset, the host exits
+      # with a message saying so. Optional hardening, needs sudo: the key in a
+      # file root owns, 0400 or 0600, as a compose file secret, with
+      # GOALDY_PLUGIN_HOST_KEY_FILE: /run/secrets/<name> and this line removed.
+      GOALDY_PLUGIN_HOST_KEY: ${GOALDY_PLUGIN_HOST_KEY:-}
+      # The most memory one job (the plugin and its browser) may use before the
+      # host ends it, a size such as 900m; empty, the container's memory limit
+      # less 384 MiB for the host.
+      GOALDY_PLUGIN_JOB_MEMORY: ${GOALDY_PLUGIN_JOB_MEMORY:-}
+    # Not Goaldy's network (the default one): the host and its plugins reach the
+    # internet; the host reaches Goaldy through the socket volume (a port Goaldy
+    # publishes stays reachable, credential-less).
+    networks: [plugins]
+    volumes:
+      # Your plugins folder: make it yourself before the first up (`mkdir
+      # plugins`), so it is yours; Docker would make a missing one as root, and
+      # the host refuses that. The host writes it as the folder's owner. It sits
+      # under the /srv/p tmpfs, which the plugin user cannot enter.
+      - ./plugins:/srv/p/plugins
+      - goaldy-plugins-socket:/run/goaldy-plugins
+    tmpfs:
+      # The gate above the plugins folder: at start the host makes it
+      # root:<the folder's gid>, 0750, so the host and the writer reach the
+      # plugins and the plugin user reaches nothing in them.
+      - /srv/p:size=64k,mode=0750,uid=0,gid=0,noexec,nosuid,nodev
+      # Each job's folder: private to this container, 256 MiB at most, 0711 so
+      # the plugin user reaches its own job folder but cannot list or write the root.
+      - /run/plugin-jobs:size=256m,mode=0711,uid=0,gid=0,noexec,nosuid,nodev
+      # Node's own scratch space, root's only: no folder anywhere the plugin user can write.
+      - /tmp:size=16m,mode=0700,noexec,nosuid,nodev
+      # Docker's POSIX message queue folder is 1777: covered by an empty root-only one.
+      - /dev/mqueue:size=4k,mode=0700,noexec,nosuid,nodev
+    # Its own IPC namespace with no /dev/shm: Docker's default is a 1777 tmpfs every uid can write.
+    ipc: none
+    read_only: true
+    # Root in the container with four capabilities, no more: start each plugin
+    # as its own user (SETUID, SETGID), hand it its job folder (CHOWN), kill what
+    # it left (KILL).
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, KILL]
+    security_opt: [no-new-privileges:true]
+    # Bounds for the whole container, the tmpfs mounts' contents included. The
+    # defaults leave room for a headless browser; override them in .env:
+    # GOALDY_PLUGIN_HOST_PIDS a whole number, GOALDY_PLUGIN_HOST_MEMORY a size
+    # such as 2g. Any other value breaks every compose command.
+    pids_limit: ${GOALDY_PLUGIN_HOST_PIDS:-512}
+    mem_limit: ${GOALDY_PLUGIN_HOST_MEMORY:-1536m}
+    # Reaps orphans; the host's worst-case shutdown is 13 s, past Docker's default 10 s.
+    init: true
+    stop_grace_period: 15s
+    depends_on: [goaldy]
+    restart: unless-stopped
+
+networks:
+  # The plugin host's own: a plain bridge with the internet, no other service on it.
+  plugins:
+    driver: bridge
 
 volumes:
   goaldy-data:
+    driver: local
+  goaldy-plugins-socket:
     driver: local

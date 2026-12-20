@@ -1,0 +1,18 @@
+# The plugin host with its browser, for a plugin whose manifest requires
+# "browser". Goaldy publishes no image with a browser: you build this layer on
+# the released host image. Switch it on with one line in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.browser.yml
+# then, with the browser/ folder beside this file:
+#   docker compose -f docker-compose.yml pull plugin-host   # the released host
+#   docker compose build --no-cache plugin-host             # the browser on it
+#   docker compose up -d plugin-host
+# Run the same three after every update: `docker compose pull` leaves this local
+# image, and the host in it, as they were. Only the image changes: the service's
+# security settings are docker-compose.yml's, untouched. docs/plugins/install.md.
+services:
+  plugin-host:
+    build:
+      context: ./browser
+      args:
+        HOST_IMAGE: ${GOALDY_PLUGIN_HOST_IMAGE:-ghcr.io/nisan-tagar/goaldy-plugin-host:latest}
+    image: goaldy-plugin-host:browser
