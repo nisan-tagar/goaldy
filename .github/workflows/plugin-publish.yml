@@ -2,12 +2,18 @@ name: Plugin publish
 
 # After a plugin pull request is merged: every plugin version on main with no release yet is built
 # from the merged source, released as `<id>-<version>` with its main.js and manifest.json, and the
-# catalogue is rebuilt and deployed with the landing page (pages.yml). Nobody pushes a tag, uploads
-# a file or types a checksum (docs/plugins/review.md, "After the merge").
-#   build    contents: read. Tests and builds each new version twice; the two must match.
-#   release  contents: write. Runs no plugin code: it uploads what build made, as a draft, then
-#            publishes it (an immutable release takes its assets only before it is published),
-#            and downloads each asset back to check its SHA-256.
+# catalogue is rebuilt and deployed with the landing page (pages.yml), on every push that touches
+# plugins/, whether or not anything was released: a removed folder leaves the catalogue at once.
+# Nobody pushes a tag, uploads a file or types a checksum (docs/plugins/review.md, "After the merge").
+#   plan     which versions have no release. Only plain folders, by git's record (scripts/plugin-ids.mjs):
+#            a link, a file or a submodule under plugins/ stops the whole run.
+#   test     each new version's own tests, alone on their runner: nothing they do reaches the build.
+#   build    no token. The static check, an install with no script from the lockfile, two builds in
+#            two folders that must match; the hashes go in the summary and the release notes.
+#            Runs no plugin code and no plugin test.
+#   release  contents: write. Runs nothing from a plugin: it uploads what build made, as a draft,
+#            publishes it (an immutable release takes its assets only before it is published), and
+#            downloads each asset back to check its SHA-256.
 #   pages    the catalogue, with the landing page.
 on:
   push:
@@ -23,49 +29,112 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     outputs:
-      count: ${{ steps.build.outputs.count }}
+      versions: ${{ steps.plan.outputs.versions }}
+      count: ${{ steps.plan.outputs.count }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
-      - name: Build every version that has no release
-        id: build
+      - name: Which versions have no release
+        id: plan
+        run: |
+          set -euo pipefail
+          node scripts/plugin-ids.mjs --repo . --all > "$RUNNER_TEMP/set.json"
+          if [ "$(jq '.problems | length' "$RUNNER_TEMP/set.json")" != 0 ]; then
+            jq -r '.problems[] | "::error::\(.message)"' "$RUNNER_TEMP/set.json"; exit 1
+          fi
+          echo '[]' > "$RUNNER_TEMP/versions.json"
+          for id in $(jq -r '.ids[]' "$RUNNER_TEMP/set.json"); do
+            [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue   # _template is never published
+            version=$(jq -r .version "plugins/$id/manifest.json")
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::$id: version $version is not a version"; exit 1; }
+            tag="$id-$version"
+            # Only this call has the token, and it only reads.
+            if GH_TOKEN="$TOKEN" gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "$tag: released"; continue; fi
+            jq --arg id "$id" --arg tag "$tag" '. + [{id: $id, tag: $tag}]' "$RUNNER_TEMP/versions.json" > "$RUNNER_TEMP/v.tmp" && mv "$RUNNER_TEMP/v.tmp" "$RUNNER_TEMP/versions.json"
+          done
+          echo "versions=$(jq -c . "$RUNNER_TEMP/versions.json")" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq length "$RUNNER_TEMP/versions.json")" >> "$GITHUB_OUTPUT"
+          echo "To release: $(jq -c '[.[].tag]' "$RUNNER_TEMP/versions.json")"
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ github.token }}
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Each new version's tests
+        env:
+          VERSIONS: ${{ needs.plan.outputs.versions }}
+        run: |
+          set -euo pipefail
+          for id in $(jq -r '.[].id' <<< "$VERSIONS"); do
+            [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a plugin id: $id"; exit 1; }
+            echo "== $id"
+            (cd "plugins/$id" && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ && npm test)
+          done
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Check and build each new version twice
+        env:
+          VERSIONS: ${{ needs.plan.outputs.versions }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/out"
-          notes=$(git log -1 --format=%B | head -c 1800)
-          count=0
-          for dir in plugins/*/; do
-            id=$(basename "$dir")
-            [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue   # _template is never published
-            version=$(jq -r .version "$dir/manifest.json")
-            tag="$id-$version"
-            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "$tag: released"; continue; fi
+          message=$(git log -1 --format=%B)
+          {
+            echo '| Release | main.js SHA-256 | manifest.json SHA-256 | source folder |'
+            echo '|---|---|---|---|'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for row in $(jq -c '.[]' <<< "$VERSIONS"); do
+            id=$(jq -r .id <<< "$row"); tag=$(jq -r .tag <<< "$row")
+            [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a plugin id: $id"; exit 1; }
+            dir="plugins/$id"
             echo "== $tag"
             node scripts/plugin-check.mjs --plugin "$dir" --out "$RUNNER_TEMP/$id.check.json"
-            (cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ && npm test)
-            cp -a "$dir" "$RUNNER_TEMP/again-$id"
-            # From inside the folder: the bundle's path comments are relative to where the build runs.
-            (cd "$dir" && node node_modules/@goaldy/sdk/bin/goaldy-plugin.js build . --out "$RUNNER_TEMP/out/$tag")
-            (cd "$RUNNER_TEMP/again-$id" && node node_modules/@goaldy/sdk/bin/goaldy-plugin.js build . --out "$RUNNER_TEMP/again-out/$tag")
-            node scripts/plugin-check.mjs --plugin "$dir" --built "$RUNNER_TEMP/out/$tag" --rebuilt "$RUNNER_TEMP/again-out/$tag" --out "$RUNNER_TEMP/$id.check.json"
-            rm -f "$RUNNER_TEMP/out/$tag"/*.png
-            printf '%s\n\nBuilt from %s.\n' "$notes" "$GITHUB_SHA" > "$RUNNER_TEMP/out/$tag/notes.md"
+            # Two clean copies, each installed from the lockfile with no script and built from inside.
+            for copy in a b; do
+              cp -a "$dir" "$RUNNER_TEMP/$copy-$id"
+              (cd "$RUNNER_TEMP/$copy-$id" && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ \
+                && node node_modules/@goaldy/sdk/bin/goaldy-plugin.js build . --out "$RUNNER_TEMP/build-$copy/$tag")
+            done
+            node scripts/plugin-check.mjs --plugin "$dir" --built "$RUNNER_TEMP/build-a/$tag" --rebuilt "$RUNNER_TEMP/build-b/$tag" --out "$RUNNER_TEMP/$id.check.json"
+            mkdir -p "$RUNNER_TEMP/out/$tag"
+            cp "$RUNNER_TEMP/build-a/$tag/main.js" "$RUNNER_TEMP/build-a/$tag/manifest.json" "$RUNNER_TEMP/out/$tag/"
+            main=$(jq -r .build.sha256Main "$RUNNER_TEMP/$id.check.json")
+            manifest=$(jq -r .build.sha256Manifest "$RUNNER_TEMP/$id.check.json")
+            source=$(jq -r .treeHash "$RUNNER_TEMP/$id.check.json")
+            # The notes households see: the merge commit's text, cut by characters, and the hashes
+            # the reviewer compares with the pull request's check (docs/plugins/review.md).
+            node -e 'const [msg, sha, m, mf, src] = process.argv.slice(1); process.stdout.write(`${[...msg.trim()].slice(0, 1500).join("")}\n\nBuilt from ${sha}. SHA-256: main.js ${m}, manifest.json ${mf}, source folder ${src}.\n`)' \
+              "$message" "$GITHUB_SHA" "$main" "$manifest" "$source" > "$RUNNER_TEMP/out/$tag/notes.md"
             (cd "$RUNNER_TEMP/out/$tag" && sha256sum main.js manifest.json > SHA256SUMS)
-            count=$((count + 1))
+            echo "| \`$tag\` | \`$main\` | \`$manifest\` | \`$source\` |" >> "$GITHUB_STEP_SUMMARY"
           done
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-          echo "$count new versions"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.build.outputs.count != '0'
         with:
           name: plugin-releases
           path: ${{ runner.temp }}/out
@@ -73,8 +142,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: build
-    if: needs.build.outputs.count != '0'
+    needs: [plan, test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -93,6 +161,12 @@ jobs:
             tag=$(basename "$d")
             [[ "$tag" =~ ^[a-z0-9][a-z0-9-]{0,63}-[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "not a release tag: $tag"; exit 1; }
             (cd "$d" && sha256sum -c SHA256SUMS)
+            # A tag with no release is someone's push, not this workflow's: stop rather than release onto it.
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > /dev/null 2>&1; then echo "::error::$tag: the tag exists without a release; look at it before releasing"; exit 1; fi
+            # A draft a failed run left behind (it has no tag yet) is removed, then made again.
+            for stale in $(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id"); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$stale"
+            done
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
               --title "$tag" --notes-file "$d/notes.md"
             gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$d/main.js" "$d/manifest.json"
@@ -104,7 +178,9 @@ jobs:
           done
 
   pages:
-    needs: release
+    needs: [plan, release]
+    # Also when nothing was released: a removed folder must leave the catalogue now.
+    if: always() && needs.plan.result == 'success' && needs.release.result != 'failure' && needs.release.result != 'cancelled'
     permissions:
       contents: read
       pages: write
