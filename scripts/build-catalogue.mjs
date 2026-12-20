@@ -22,8 +22,8 @@
  *
  * Never an empty or a silently shrunk catalogue: a plugin listed now drops out only when its
  * folder is gone (`dropped`, for the run's summary); one whose folder remains with no release
- * found stops the deploy. An empty catalogue replaces a non-empty one only when this push deleted
- * the last plugin folder (--removed: the ids whose folders the push deleted).
+ * found stops the deploy. An empty catalogue replaces a non-empty one only when no plugin folder
+ * is left (and so every listed one is gone): that is intent, whichever later run deploys it.
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -72,7 +72,7 @@ function readBounded(path, max, what) {
  * must not be published: an asset over its limit, a manifest that names another plugin or version,
  * a bad icon, a release whose files differ from what the published catalogue lists.
  */
-export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = null, origin = DEFAULT_ORIGIN, now = new Date(), budget = CATALOGUE_BUDGET_BYTES, removed = [] }) {
+export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = null, origin = DEFAULT_ORIGIN, now = new Date(), budget = CATALOGUE_BUDGET_BYTES }) {
   const tags = isDir(releasesDir) ? readdirSync(releasesDir).filter((t) => isDir(join(releasesDir, t))) : []
   const metaByTag = new Map(meta.map((r) => [r.tag_name, r]))
   const before = new Map()
@@ -136,8 +136,7 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
     dropped.push(id)
   }
   if (plugins.length === 0 && listedNow.length > 0) {
-    const lastDeletedHere = pluginIds(pluginsDir).length === 0 && dropped.some((id) => removed.includes(id))
-    if (!lastDeletedHere) throw new CatalogueError(`plugins.json would be empty, and the published one lists ${listedNow.length} plugins: nothing is published (only the push that deletes the last plugin folder publishes an empty catalogue)`)
+    if (pluginIds(pluginsDir).length > 0) throw new CatalogueError(`plugins.json would be empty, and the published one lists ${listedNow.length} plugins: nothing is published (an empty catalogue is published only when no plugin folder is left)`)
   }
   if (plugins.length > PLUGINS_MAX) throw new CatalogueError(`${plugins.length} plugins, over ${PLUGINS_MAX}`)
   const catalogue = { schemaVersion: 1, generatedAt: now.toISOString(), plugins }
@@ -159,7 +158,7 @@ function main() {
   const { values } = parseArgs({
     options: {
       releases: { type: 'string' }, plugins: { type: 'string' }, out: { type: 'string' },
-      meta: { type: 'string' }, previous: { type: 'string' }, origin: { type: 'string' }, removed: { type: 'string' },
+      meta: { type: 'string' }, previous: { type: 'string' }, origin: { type: 'string' },
     },
   })
   if (!values.releases || !values.plugins || !values.out) {
@@ -171,7 +170,6 @@ function main() {
     const built = buildCatalogue({
       releasesDir: values.releases, pluginsDir: values.plugins,
       meta: readJson(values.meta) ?? [], previous: readJson(values.previous), origin: values.origin ?? DEFAULT_ORIGIN,
-      removed: values.removed && existsSync(values.removed) ? readFileSync(values.removed, 'utf8').split('\n').filter((id) => PLUGIN_ID_PATTERN.test(id)) : [],
     })
     for (const id of built.dropped) process.stdout.write(`dropped: ${id} (its folder is gone)\n`)
     for (const w of built.warnings) process.stderr.write(`warning: ${w}\n`)

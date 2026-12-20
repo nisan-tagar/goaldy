@@ -184,11 +184,16 @@ test('a plugin whose folder is gone drops out and is named; one whose folder rem
   assert.throws(() => buildCatalogue({ ...g, previous: listed('example', 'kept') }), (e) => e instanceof CatalogueError && /kept is listed now, plugins\/kept\/ still exists/.test(e.message))
 })
 
-test('an empty catalogue replaces a non-empty one only when the push deleted the last plugin folder', () => {
+test('an empty catalogue replaces a non-empty one when no plugin folder is left; never while a listed folder remains (fix round 3)', () => {
+  // No folder left and every listed folder gone: intent, whichever push deploys it.
   const f = fixture({ plugins: [], releases: [] })
-  assert.throws(() => buildCatalogue({ ...f, previous: listed('example') }), (e) => e instanceof CatalogueError && /would be empty/.test(e.message))
-  assert.throws(() => buildCatalogue({ ...f, previous: listed('example'), removed: ['other'] }), /would be empty/)
-  const ok = buildCatalogue({ ...f, previous: listed('example'), removed: ['example'] })
+  const ok = buildCatalogue({ ...f, previous: listed('example') })
   assert.deepEqual([ok.catalogue.plugins, ok.dropped], [[], ['example']])
   assert.equal(buildCatalogue({ ...f }).catalogue.plugins.length, 0, 'no catalogue before: empty is fine')
+  // A listed plugin whose folder remains but has no release: refused, empty or not.
+  const g = fixture({ plugins: ['example'], releases: [] })
+  assert.throws(() => buildCatalogue({ ...g, previous: listed('example') }), (e) => e instanceof CatalogueError && /example is listed now, plugins\/example\/ still exists/.test(e.message))
+  // A folder left with no release yet, every listed one gone: still refused as empty.
+  const h = fixture({ plugins: ['other'], releases: [] })
+  assert.throws(() => buildCatalogue({ ...h, previous: listed('example') }), /would be empty/)
 })

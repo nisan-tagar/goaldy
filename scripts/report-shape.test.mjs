@@ -79,3 +79,20 @@ test('the check\'s last step: validate refuses a report the renderer would refus
   execFileSync('node', [cli, 'validate', '--report', good])
   assert.throws(() => execFileSync('node', [cli, 'validate', '--report', bad], { stdio: 'pipe' }), (e) => e.status === 1 && /not in the shape/.test(String(e.stderr)))
 })
+
+test('1,001 plugins are never cut to fit: the report fails validation, naming the limit (fix round 3)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'reports-'))
+  const base = checkPlugin({ dir: sample() })
+  const clean = { ...base, findings: [] }
+  for (let i = 0; i <= LIMITS.plugins; i++) {
+    const findings = i === LIMITS.plugins ? [{ level: 'error', check: 'eval', message: 'eval: no code built at run time' }] : []
+    writeFileSync(join(dir, `p${String(i).padStart(4, '0')}.json`), JSON.stringify({ ...clean, id: `p${i}`, folder: `p${String(i).padStart(4, '0')}`, findings }))
+  }
+  const r = combine({ reportsDir: dir, pr: 1, head: 'h', paths: ['plugins/p0000/x'], expect: [], problems: [] })
+  assert.equal(r.plugins.length, LIMITS.plugins + 1)
+  assert.equal(r.plugins.flatMap((p) => p.findings).filter((f) => f.level === 'error').length, 1)
+  const file = join(dir, '..', `combined-${Date.now()}.json`)
+  writeFileSync(file, JSON.stringify(r))
+  assert.throws(() => execFileSync('node', [join(REPO, 'scripts', 'plugin-report.mjs'), 'validate', '--report', file], { stdio: 'pipe' }),
+    (e) => e.status === 1 && /more than 1000 plugins/.test(String(e.stderr)))
+})

@@ -53,7 +53,8 @@ export function pluginReportProblem(p) {
 /** Why the combined report is not in the shape, or null. */
 export function reportProblem(r) {
   if (!r || typeof r !== 'object' || r.schema !== 1) return 'not a report'
-  if (!Array.isArray(r.plugins) || r.plugins.length > LIMITS.plugins) return 'plugins'
+  if (!Array.isArray(r.plugins)) return 'plugins'
+  if (r.plugins.length > LIMITS.plugins) return `more than ${LIMITS.plugins} plugins`
   if (!Number.isInteger(r.pr) || !isStr(r.head, LIMITS.head) || !strList(r.otherPaths ?? [], LIMITS.otherPaths)) return 'pr, head or otherPaths'
   if (r.touched !== undefined && typeof r.touched !== 'boolean') return 'touched'
   for (const p of r.plugins) { const why = pluginReportProblem(p); if (why) return `${String(p?.folder ?? '?').slice(0, 80)}: ${why}` }

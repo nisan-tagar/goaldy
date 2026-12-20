@@ -178,8 +178,7 @@ lists them with the same SHA-256.
 ## Unlisting a plugin
 
 Delete its folder in a pull request and merge it. The deploy refuses to drop a plugin whose
-folder still exists, and to empty the catalogue except in the push that deletes the last plugin
-folder; each plugin that leaves is named in the Pages run's summary. Every push to `main` under `plugins/` rebuilds
+folder still exists, and to empty the catalogue while any plugin folder is left; each plugin that leaves is named in the Pages run's summary. Every push to `main` under `plugins/` rebuilds
 and deploys the catalogue, a release or no release, so the plugin leaves `plugins.json` within
 minutes (check the Pages run). Its releases stay: they are immutable once that setting is on, and
 Goaldy keeps the hashes it pinned. A household that installed it keeps the installed version

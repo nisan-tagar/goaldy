@@ -74,7 +74,8 @@ export function combine({ reportsDir, pr, head, paths, expect = [], problems = [
     if (r) r.findings.unshift({ level: 'error', check: 'plugin-set', message })
     else byFolder.set(folder, stub(folder, message, 'plugin-set'))
   }
-  const plugins = [...byFolder.keys()].sort().map((k) => fitPluginReport(byFolder.get(k))).slice(0, LIMITS.plugins)
+  const plugins = [...byFolder.keys()].sort().map((k) => fitPluginReport(byFolder.get(k)))
+  // Never cut to fit: past LIMITS.plugins the report fails validation, so the check is red.
   const touched = paths.some((p) => p === 'plugins' || p.startsWith('plugins/'))
   const otherPaths = paths.filter((p) => p !== 'plugins' && !p.startsWith('plugins/')).slice(0, LIMITS.otherPaths).map((p) => p.slice(0, LIMITS.item))
   return { schema: 1, pr, head: String(head).slice(0, LIMITS.head), touched, otherPaths, plugins }

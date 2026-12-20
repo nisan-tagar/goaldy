@@ -32,7 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
@@ -63,18 +62,11 @@ jobs:
             *) echo "::error::the published catalogue answered $code: cannot check the releases against it"; exit 1 ;;
           esac
       - name: Build the catalogue
-        env:
-          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          # The plugin folders this push deleted: only such a push may empty the catalogue.
-          : > "$RUNNER_TEMP/removed.txt"
-          if [ -n "${BEFORE:-}" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
-            git diff --name-only -z --no-renames --diff-filter=D "$BEFORE" "$GITHUB_SHA" -- plugins/ | tr '\0' '\n' \
-              | sed -n 's#^plugins/\([a-z0-9][a-z0-9-]\{0,63\}\)/.*#\1#p' | sort -u > "$RUNNER_TEMP/removed.txt"
-          fi
+          # Refuses to drop a plugin whose folder remains, and an empty catalogue while any plugin folder is left.
           node scripts/build-catalogue.mjs --releases "$RUNNER_TEMP/releases" --plugins plugins --out site \
-            --meta "$RUNNER_TEMP/releases.json" --previous "$RUNNER_TEMP/previous.json" --removed "$RUNNER_TEMP/removed.txt" | tee "$RUNNER_TEMP/catalogue.txt"
+            --meta "$RUNNER_TEMP/releases.json" --previous "$RUNNER_TEMP/previous.json" | tee "$RUNNER_TEMP/catalogue.txt"
           # A shrink is named: each plugin that left the catalogue, its folder gone.
           grep '^dropped: ' "$RUNNER_TEMP/catalogue.txt" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
