@@ -4,7 +4,9 @@ name: Plugin check comment
 # Plugin check run ends, so it is the only plugin workflow with write access, and it never checks
 # out, installs or runs anything from the pull request:
 # - the report is the run's artefact, read as data: scripts/plugin-report.mjs (from the default
-#   branch) prints every value in a code span, so nothing in it formats, mentions or links;
+#   branch) checks its shape and lengths, prints every value in a code span, so nothing in it
+#   formats, mentions or links, and builds the comment item by item within its budget; a report
+#   it cannot read is "the check itself failed";
 # - the pull request is found from GitHub's record of the run (its head repository, branch and
 #   commit), never from the report;
 # - the test result and whether the pull request changes .github/ or scripts/ come from GitHub's
@@ -49,8 +51,10 @@ jobs:
             const checksChanged = files.some((f) => /^(\.github|scripts)\//.test(f.filename) || /^(\.github|scripts)\//.test(f.previous_filename ?? ''))
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: run.id, per_page: 100 })
             const test = jobs.find((j) => j.name === 'test')
+            const inspect = jobs.find((j) => j.name === 'inspect')
             core.setOutput('number', String(pr.number))
             core.setOutput('tests', test?.conclusion ?? 'unknown')
+            core.setOutput('inspect', inspect?.conclusion ?? 'unknown')
             core.setOutput('checks', String(checksChanged))
 
       - name: Download the report
@@ -67,11 +71,12 @@ jobs:
         if: steps.pr.outputs.number != ''
         env:
           TESTS: ${{ steps.pr.outputs.tests }}
+          INSPECT: ${{ steps.pr.outputs.inspect }}
           CHECKS: ${{ steps.pr.outputs.checks }}
         run: |
+          # The comment is built here, from the report's fields, within its budget (never cut by bytes).
           node scripts/plugin-report.mjs render --report "$RUNNER_TEMP/report/report.json" \
-            --tests "$TESTS" --checks-changed "$CHECKS" > "$RUNNER_TEMP/comment.md"
-          head -c 60000 "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.cut.md"
+            --tests "$TESTS" --inspect "$INSPECT" --checks-changed "$CHECKS" > "$RUNNER_TEMP/comment.md"
 
       - name: Post or update the comment
         if: steps.pr.outputs.number != ''
@@ -81,8 +86,10 @@ jobs:
         with:
           script: |
             const fs = require('fs')
-            const body = fs.readFileSync(`${process.env.RUNNER_TEMP}/comment.cut.md`, 'utf8')
             const marker = '<!-- goaldy-plugin-check -->'
+            let body = fs.readFileSync(`${process.env.RUNNER_TEMP}/comment.md`, 'utf8')
+            // render keeps within 50,000 bytes; past GitHub's limit anyway, say so rather than cut.
+            if (body.length > 65000) body = `${marker}\n## Plugin check\n\nThe comment would be too long: read the run's summary. Treat this pull request as failing until it is read.\n`
             const { owner, repo } = context.repo
             const issue_number = Number(process.env.NUMBER)
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 })
