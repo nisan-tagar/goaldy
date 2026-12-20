@@ -29,6 +29,7 @@ import {
   ABILITIES, EXACT_VERSION, MAIN_MAX_BYTES, MANIFEST_MAX_BYTES, PERMISSIONS, PLUGIN_ID_PATTERN, SDK_PLACEHOLDER, VERSION_PATTERN,
   iconProblem, sha256, versionBelow,
 } from './lib/plugin-rules.mjs'
+import { fitPluginReport, validPluginReport } from './lib/report-shape.mjs'
 
 /** npm runs these on install or pack: a plugin has none. */
 const LIFECYCLE = ['preinstall', 'install', 'postinstall', 'preprepare', 'prepare', 'postprepare', 'prepublish', 'prepublishOnly', 'prepack', 'postpack', 'dependencies']
@@ -393,8 +394,8 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
   }
 
   // ── What changed since the base ──
-  const secretIds = (m) => asList(m?.settings).filter((s) => s?.type === 'secret').map((s) => String(s.id).slice(0, 80))
-  const settingIds = (m) => asList(m?.settings).map((s) => `${s?.id}:${s?.type}`.slice(0, 120))
+  const secretIds = (m) => asList(m?.settings).filter((s) => s?.type === 'secret').map((s) => String(s.id))
+  const settingIds = (m) => asList(m?.settings).map((s) => `${s?.id}:${s?.type}`)
   const baseDestRaw = base ? tryJson(join(base, 'destinations.json')) : null
   const baseDest = isObject(baseDestRaw) ? baseDestRaw : null
   report.diff.permissions = setDiff(manifest?.permissions, baseManifest?.permissions)
@@ -422,13 +423,17 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
       add('info', 'bundle', `main.js bundles ${report.bundle.inputs} files from ${report.bundle.packages.length} packages; ${n} lines match a code rule and need a human look (most are in dependencies)`)
     }
   }
-  return report
+  return fitPluginReport(report)
 }
 
 /** checkPlugin, failing closed: anything it throws is an error report, never no report. */
 export function checkPluginSafely(opts, check = checkPlugin) {
-  try { return check(opts) } catch (e) {
-    const folder = basename(opts.dir)
+  try {
+    const r = check(opts)
+    if (validPluginReport(r)) return r
+    throw new Error('the report is not in the shape the renderer reads')
+  } catch (e) {
+    const folder = basename(opts.dir).slice(0, 80)
     const why = `${e?.name ?? 'Error'}: ${String(e?.message ?? e)}`.slice(0, 300)
     return {
       id: folder, folder, template: folder === '_template', version: null, baseVersion: null, status: 'new', treeHash: null,

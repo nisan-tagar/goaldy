@@ -51,9 +51,10 @@ jobs:
           set -euo pipefail
           # From git's record of the trees, never a glob: a link, a file or a submodule under
           # plugins/ is a problem, and so an error, never a skipped plugin.
-          git -C pr diff --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/paths.txt"
+          # NUL-separated end to end: a path may hold a newline or be quoted otherwise.
+          git -C pr diff --name-only -z --no-renames "$BASE" HEAD > "$RUNNER_TEMP/paths.z"
           node trusted/scripts/plugin-ids.mjs --repo pr --base "$BASE" > "$RUNNER_TEMP/diff.json"
-          if grep -qE '^(scripts|\.github)/' "$RUNNER_TEMP/paths.txt"; then
+          if grep -qzE '^(scripts|\.github)/' "$RUNNER_TEMP/paths.z"; then
             # The checks themselves changed: check every plugin with them.
             node trusted/scripts/plugin-ids.mjs --repo pr --all > "$RUNNER_TEMP/all.json"
             jq -s '{ids: (.[0].ids + .[1].ids | unique), removed: .[0].removed, problems: (.[0].problems + .[1].problems | unique), touched: .[0].touched}' \
@@ -63,7 +64,8 @@ jobs:
           fi
           jq -r '.ids[]' "$RUNNER_TEMP/set.json" > "$RUNNER_TEMP/ids.txt"
           jq '.problems' "$RUNNER_TEMP/set.json" > "$RUNNER_TEMP/problems.json"
-          jq -r '.problems[] | "::error::\(.message)"' "$RUNNER_TEMP/set.json"
+          # A name from the tree never reaches a workflow command raw: no line break, no "::".
+          jq -r '.problems[] | "::error::" + (.message | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub("::"; ": :"))' "$RUNNER_TEMP/set.json"
           # The tests run only for plugins with no problem.
           echo "plugins=$(jq -c '[.ids[] as $i | select(all(.problems[]; .id != $i)) | $i]' "$RUNNER_TEMP/set.json")" >> "$GITHUB_OUTPUT"
           echo "Plugins to check: $(jq -c .ids "$RUNNER_TEMP/set.json"); removed: $(jq -c .removed "$RUNNER_TEMP/set.json"); problems: $(jq '.problems | length' "$RUNNER_TEMP/set.json")"
@@ -81,7 +83,7 @@ jobs:
             local report="$1"; shift
             node trusted/scripts/plugin-check.mjs "$@" --out "$report"; local rc=$?
             if [ "$rc" -gt 1 ] || ! jq -e '.findings | type == "array"' "$report" > /dev/null 2>&1; then
-              echo "::error::the check itself failed (exit $rc): $*"; rm -f "$report"; return 2
+              echo "::error::the check itself failed (exit $rc)"; rm -f "$report"; return 2
             fi
             return 0
           }
@@ -113,7 +115,7 @@ jobs:
             fi
           done < "$RUNNER_TEMP/ids.txt"
           node trusted/scripts/plugin-report.mjs combine --reports "$RUNNER_TEMP/reports" \
-            --pr "$PR" --head "$HEAD_SHA" --paths "$RUNNER_TEMP/paths.txt" \
+            --pr "$PR" --head "$HEAD_SHA" --paths "$RUNNER_TEMP/paths.z" \
             --expect "$RUNNER_TEMP/ids.txt" --problems "$RUNNER_TEMP/problems.json" --out "$RUNNER_TEMP/out/report.json"
           node trusted/scripts/plugin-report.mjs render --report "$RUNNER_TEMP/out/report.json" >> "$GITHUB_STEP_SUMMARY"
 
@@ -126,11 +128,13 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-      - name: Fail on an error finding, or on no report
+      - name: Fail on an error finding, on no report, or on a report the comment cannot read
         if: always()
         run: |
           report="$RUNNER_TEMP/out/report.json"
           [ -s "$report" ] || { echo "::error::no report: the check itself failed"; exit 1; }
+          # The same validation the comment runs (scripts/lib/report-shape.mjs), from the base branch.
+          node trusted/scripts/plugin-report.mjs validate --report "$report" || { echo "::error::the report is not in the shape the comment reads: the check itself failed"; exit 1; }
           n=$(jq '[.plugins[].findings[] | select(.level == "error")] | length' "$report") || { echo "::error::the report is not readable: the check itself failed"; exit 1; }
           if [ "$n" != 0 ]; then echo "::error::$n error findings: see the summary or the pull request comment"; exit 1; fi
 

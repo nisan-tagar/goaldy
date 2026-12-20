@@ -3,8 +3,9 @@
  * The plugin check's report: combined from each plugin's (plugin-check.mjs), and rendered as the
  * pull request comment.
  *
- *   node scripts/plugin-report.mjs combine --reports <dir> --pr <n> --head <sha> --paths <file> \
+ *   node scripts/plugin-report.mjs combine --reports <dir> --pr <n> --head <sha> --paths <NUL-separated file> \
  *     [--expect <ids file>] [--problems <json file>] --out report.json
+ *   node scripts/plugin-report.mjs validate --report report.json      # exit 1 when render would refuse it
  *   node scripts/plugin-report.mjs render --report report.json [--tests <conclusion>] \
  *     [--inspect <conclusion>] [--checks-changed true|false]
  *
@@ -27,13 +28,14 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
+import { DIFF_KEYS, LEVELS, LIMITS, fitPluginReport, reportProblem, validReport } from './lib/report-shape.mjs'
+
+export { validReport }
 
 export const MARKER = '<!-- goaldy-plugin-check -->'
 /** The comment's budget, well under GitHub's 65,536 characters. */
 export const COMMENT_BUDGET = 50_000
-const LEVELS = ['error', 'warning', 'info']
 const FINDINGS_SHOWN = 60
-const DIFF_KEYS = ['permissions', 'requires', 'network', 'browser', 'settings', 'secretSettings', 'dependencies']
 const CONCLUSIONS = ['success', 'failure', 'skipped', 'cancelled']
 const REVIEW_URL = 'https://github.com/nisan-tagar/goaldy/blob/main/docs/plugins/review.md'
 
@@ -47,45 +49,10 @@ export function code(value, max = 200) {
   return s === '' ? '' : `\`${s}\``
 }
 
-const isStr = (v, max = 2000) => typeof v === 'string' && v.length <= max
-const strList = (v, n = 500, max = 300) => Array.isArray(v) && v.length <= n && v.every((x) => isStr(x, max))
-const optStr = (v, max) => v === undefined || v === null || isStr(v, max)
-
-/** The report, if it has the shape this script writes; otherwise null. */
-export function validReport(r) {
-  if (!r || typeof r !== 'object' || r.schema !== 1 || !Array.isArray(r.plugins) || r.plugins.length > 100) return null
-  if (!Number.isInteger(r.pr) || !isStr(r.head, 64) || !strList(r.otherPaths ?? [])) return null
-  if (r.touched !== undefined && typeof r.touched !== 'boolean') return null
-  for (const p of r.plugins) {
-    if (!p || !isStr(p.folder, 80) || !isStr(p.id, 80) || !['new', 'changed', 'unchanged', 'removed'].includes(p.status)) return null
-    if (!optStr(p.version, 80) || !optStr(p.baseVersion, 80) || !optStr(p.treeHash, 64)) return null
-    if (!Array.isArray(p.findings) || p.findings.length > 2000) return null
-    for (const f of p.findings) {
-      if (!LEVELS.includes(f?.level) || !isStr(f.check, 40) || !isStr(f.message, 1000)) return null
-      if (!optStr(f.file, 300) || (f.line !== undefined && !Number.isInteger(f.line))) return null
-    }
-    for (const k of DIFF_KEYS) {
-      const d = p.diff?.[k]
-      if (d !== undefined && (!strList(d.added, 5000) || !strList(d.removed, 5000))) return null
-    }
-    if (p.dependencies !== undefined && !strList(p.dependencies, 5000)) return null
-    const b = p.build
-    if (b !== undefined && b !== null) {
-      if (typeof b !== 'object' || !optStr(b.sha256Main, 64) || !optStr(b.sha256Manifest, 64) || !optStr(b.minAppVersion, 80)) return null
-      if (b.bytesMain !== undefined && !Number.isInteger(b.bytesMain)) return null
-      if (![true, false, null, undefined].includes(b.reproducible)) return null
-    }
-    const u = p.bundle
-    if (u !== undefined && u !== null) {
-      if (typeof u !== 'object' || !Number.isInteger(u.inputs) || !strList(u.packages, 5000) || !strList(u.outside, 5000)) return null
-      if (!Array.isArray(u.hits) || u.hits.length > 200 || !u.hits.every((h) => isStr(h?.check, 40) && isStr(h.module, 300) && Number.isInteger(h.count))) return null
-    }
-  }
-  return r
-}
+const isStr = (v, max) => typeof v === 'string' && v.length <= max
 
 const stub = (folder, message, check = 'check-failed') => ({
-  id: folder, folder, template: folder === '_template', status: 'new', version: null, baseVersion: null,
+  id: folder.slice(0, LIMITS.id), folder: folder.slice(0, LIMITS.folder), template: folder === '_template', status: 'new', version: null, baseVersion: null,
   findings: [{ level: 'error', check, message }], diff: {}, dependencies: [], build: null,
 })
 
@@ -96,18 +63,21 @@ export function combine({ reportsDir, pr, head, paths, expect = [], problems = [
     try { r = JSON.parse(readFileSync(join(reportsDir, f), 'utf8')) } catch { r = null }
     if (r && typeof r === 'object' && typeof r.folder === 'string' && Array.isArray(r.findings)) byFolder.set(r.folder, r)
   }
-  for (const id of expect) {
+  for (const raw of expect) {
+    const id = String(raw).slice(0, LIMITS.folder)
     if (!byFolder.has(id)) byFolder.set(id, stub(id, 'the check wrote no report for this plugin: the check itself failed, so treat the plugin as failing'))
   }
   for (const p of problems) {
-    const folder = String(p.id).slice(0, 80)
-    const message = String(p.message).slice(0, 1000)
+    const folder = String(p.id).slice(0, LIMITS.folder)
+    const message = String(p.message).slice(0, LIMITS.message)
     const r = byFolder.get(folder)
     if (r) r.findings.unshift({ level: 'error', check: 'plugin-set', message })
     else byFolder.set(folder, stub(folder, message, 'plugin-set'))
   }
-  const plugins = [...byFolder.keys()].sort().map((k) => byFolder.get(k))
-  return { schema: 1, pr, head, touched: paths.some((p) => p.startsWith('plugins/')), otherPaths: paths.filter((p) => !p.startsWith('plugins/')).slice(0, 500), plugins }
+  const plugins = [...byFolder.keys()].sort().map((k) => fitPluginReport(byFolder.get(k))).slice(0, LIMITS.plugins)
+  const touched = paths.some((p) => p === 'plugins' || p.startsWith('plugins/'))
+  const otherPaths = paths.filter((p) => p !== 'plugins' && !p.startsWith('plugins/')).slice(0, LIMITS.otherPaths).map((p) => p.slice(0, LIMITS.item))
+  return { schema: 1, pr, head: String(head).slice(0, LIMITS.head), touched, otherPaths, plugins }
 }
 
 /** `items` as code spans, cut whole after `max`, with "and N more". */
@@ -130,7 +100,7 @@ function diffLines(p) {
   return out
 }
 
-const LIMITS = [
+const SCAN_LIMITS = [
   'The scan cannot see computed property access, indirect eval, or anything obfuscated, and it reads no dependency\'s code but the bundle\'s rule hits.',
   'A reviewer reads the source and the dependency list: this check prompts the review, it is never a verdict.',
 ]
@@ -142,7 +112,7 @@ export function render(raw, { tests = 'unknown', inspect = 'unknown', checksChan
   if (checksChanged) {
     head.push('> [!CAUTION]', '> This pull request changes `.github/` or `scripts/`: the check below ran the pull request\'s own version of itself, so it proves nothing. Review those files first.', '')
   }
-  const footer = ['', ...LIMITS, `The check automates part of [the review](${REVIEW_URL}); the owner reads the rest and merges. Nothing here is approval.`]
+  const footer = ['', ...SCAN_LIMITS, `The check automates part of [the review](${REVIEW_URL}); the owner reads the rest and merges. Nothing here is approval.`]
   if (!r) {
     head.push(`**The check itself failed**: its report is missing, or not in the shape the check writes (inspection: ${CONCLUSIONS.includes(inspect) ? inspect : 'unknown'}). Treat this pull request as failing until the check runs; the run's log says why.`)
     return `${[...head, ...footer].join('\n')}\n`
@@ -205,10 +175,20 @@ function main() {
     report: { type: 'string' }, tests: { type: 'string' }, inspect: { type: 'string' }, 'checks-changed': { type: 'string' },
   } })
   const lines = (f) => (f ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [])
+  // The diff's paths, NUL-separated (git diff -z): a name may hold a newline.
+  const nulList = (f) => (f ? readFileSync(f, 'utf8').split('\0').filter(Boolean) : [])
   if (cmd === 'combine') {
     const problems = values.problems ? JSON.parse(readFileSync(values.problems, 'utf8')) : []
-    const report = combine({ reportsDir: values.reports, pr: Number(values.pr), head: values.head ?? '', paths: lines(values.paths), expect: lines(values.expect), problems })
+    const report = combine({ reportsDir: values.reports, pr: Number(values.pr), head: values.head ?? '', paths: nulList(values.paths), expect: lines(values.expect), problems })
     writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`)
+    return
+  }
+  if (cmd === 'validate') {
+    let raw = null
+    try { raw = JSON.parse(readFileSync(values.report, 'utf8')) } catch { raw = null }
+    const why = reportProblem(raw)
+    if (why) { process.stderr.write(`the report is not in the shape the comment reads (${why}): the check itself failed\n`); process.exit(1) }
+    process.stdout.write('the report is in the shape the comment reads\n')
     return
   }
   if (cmd === 'render') {
