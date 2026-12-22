@@ -357,7 +357,7 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
     if (pkg.bundleDependencies || pkg.bundledDependencies) add('error', 'pinned', 'bundled dependencies: every dependency comes from npm, by the lockfile')
     if (pkg.overrides) add('warning', 'pinned', 'overrides: say why each is needed')
     if (sdkPin === null) add('error', 'sdk', '@goaldy/sdk is not a dependency')
-    else if (sdkPin === SDK_PLACEHOLDER) add('error', 'sdk', `@goaldy/sdk is pinned at ${SDK_PLACEHOLDER}: expected until the SDK is on npm (authoring.md, "Before the SDK is on npm")`)
+    else if (sdkPin === SDK_PLACEHOLDER) add('error', 'sdk', `@goaldy/sdk is pinned at ${SDK_PLACEHOLDER}: expected until the SDK is on npm (authoring.md, "The SDK on npm")`)
   }
   report.sdk = sdkPin
 

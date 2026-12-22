@@ -44,10 +44,10 @@ test('the sample, pinned and locked, has no error', () => {
   assert.ok(r.dependencies.includes('esbuild@0.28.2'))
 })
 
-test('the committed sample and template fail only on the unpublished SDK', () => {
+test('the committed sample and template, pinned to a published SDK, have no error', () => {
   for (const name of ['sample', '_template']) {
     const r = checkPlugin({ dir: join(REPO, 'plugins', name) })
-    assert.deepEqual(errors(r).map((f) => f.check), ['sdk'], name)
+    assert.deepEqual(errors(r), [], name)
   }
 })
 
@@ -229,7 +229,12 @@ test('the command line always writes a report and puts the verdict last', () => 
 })
 
 test('the unpublished SDK pin is one short line, and the verdict says it is the only error', () => {
-  const r = checkPlugin({ dir: join(REPO, 'plugins', 'sample') })
+  // A plugin still on the placeholder: the pin, and no lockfile yet.
+  const r = checkPlugin({ dir: sample((d) => {
+    json(d, 'package.json', (pkg) => { pkg.devDependencies['@goaldy/sdk'] = '0.0.0-unpublished' })
+    rmSync(join(d, 'package-lock.json'))
+  }) })
+  assert.deepEqual(errors(r).map((f) => f.check), ['sdk'])
   const sdk = r.findings.find((f) => f.check === 'sdk')
   assert.ok(sdk.message.length < 140, sdk.message)
   assert.match(summary(r).pop(), /FAILS only on the unpublished SDK pin/)

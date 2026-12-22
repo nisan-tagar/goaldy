@@ -6,7 +6,7 @@
  *   node scripts/pin-sdk.mjs 13.0.0
  *
  * Refuses a version npm does not have. Touches only package.json files that pin the placeholder
- * (docs/plugins/authoring.md, "Before the SDK is on npm"); a plugin pinned to a real version keeps it.
+ * (docs/plugins/authoring.md, "The SDK on npm"); a plugin pinned to a real version keeps it.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
