@@ -17,6 +17,10 @@ export interface BuildOptions {
   empty?: Section[] | undefined
   /** Cash transactions added after an account's own, by account ID (attributes as `cashTx` takes them). */
   extraCashTransactions?: Record<string, Attrs[]> | undefined
+  /** The statements' first and last day (`yyyyMMdd`), as a request with a date range gets them. */
+  period?: { from: string; to: string } | undefined
+  /** Only these accounts' statements, in this order. */
+  accounts?: string[] | undefined
 }
 
 type Attrs = Record<string, string>
@@ -182,7 +186,8 @@ function statement(a: Account, opts: BuildOptions): string[] {
     if (empty.has(name)) return [`<${name} />`]
     return [`<${name}>`, ...rows(), `</${name}>`]
   }
-  const lines = [`<FlexStatement accountId="${a.id}" fromDate="${FROM}" toDate="${TO}" period="LastMonth" whenGenerated="20261201;083000">`]
+  const from = opts.period?.from ?? FROM, to = opts.period?.to ?? TO, period = opts.period ? '' : 'LastMonth'
+  const lines = [`<FlexStatement accountId="${a.id}" fromDate="${from}" toDate="${to}" period="${period}" whenGenerated="20261201;083000">`]
   if (!omit.has('AccountInformation')) {
     lines.push(empty.has('AccountInformation')
       ? '<AccountInformation />'
@@ -202,13 +207,16 @@ function statement(a: Account, opts: BuildOptions): string[] {
   return lines
 }
 
+const accounts = (opts: BuildOptions): Account[] =>
+  opts.accounts ? opts.accounts.map((id) => ACCOUNTS.find((a) => a.id === id)!).filter(Boolean) : ACCOUNTS
+
 /** The report, as the Flex Web Service sends it: one element a line. */
 export function buildReport(opts: BuildOptions = {}): string {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<FlexQueryResponse queryName="Goaldy" type="AF">',
-    `<FlexStatements count="${ACCOUNTS.length}">`,
-    ...ACCOUNTS.flatMap((a) => statement(a, opts)),
+    `<FlexStatements count="${accounts(opts).length}">`,
+    ...accounts(opts).flatMap((a) => statement(a, opts)),
     '</FlexStatements>',
     '</FlexQueryResponse>',
     '',

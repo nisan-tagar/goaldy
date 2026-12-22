@@ -52,6 +52,31 @@ const WAITS = [2000, 3000, 5000, 5000, 10_000]
 
 export type Wait = (ms: number, signal: AbortSignal) => Promise<void>
 
+/** Waits until the next request may go out. */
+export type Pace = (signal: AbortSignal) => Promise<void>
+
+/** The service's pacing (documentation): one request a second, ten a minute. */
+const MIN_GAP_MS = 1000
+const PER_MINUTE = 10
+
+/**
+ * A pacer for one job: each request waits until it is at least a second after the last one and
+ * the eleventh is a minute after the first of the ten before it. It keeps the times it gave out,
+ * so a stand-in `wait` that returns at once (a test) still sees the waits it would have had.
+ */
+export function makePacer(wait: Wait, now: () => number = Date.now): Pace {
+  const given: number[] = []
+  return async (signal) => {
+    const t = now()
+    const last = given.at(-1)
+    let at = Math.max(t, last === undefined ? t : last + MIN_GAP_MS)
+    if (given.length >= PER_MINUTE) at = Math.max(at, given[given.length - PER_MINUTE]! + 60_000)
+    if (at > t) await wait(at - t, signal)
+    given.push(at)
+    if (given.length > PER_MINUTE) given.shift()
+  }
+}
+
 export interface FetchReportOptions {
   token: string
   queryId: string
@@ -64,6 +89,8 @@ export interface FetchReportOptions {
   fetch?: typeof globalThis.fetch | undefined
   /** Stands in for the timer in tests. */
   wait?: Wait | undefined
+  /** The job's pacer, shared by every report of a job; one of its own when left out. */
+  pace?: Pace | undefined
 }
 
 /** Waits `ms`, or rejects with the signal's reason when it aborts first. */
@@ -105,6 +132,7 @@ export async function fetchReport(opts: FetchReportOptions): Promise<string> {
   const { token, queryId, signal } = opts
   const fetch = opts.fetch ?? globalThis.fetch
   const wait = opts.wait ?? sleep
+  const pace = opts.pace ?? makePacer(wait)
   if ((opts.from === undefined) !== (opts.to === undefined)) {
     throw new PluginError('plugin-error', 'A date range needs both a first and a last day.')
   }
@@ -119,6 +147,7 @@ export async function fetchReport(opts: FetchReportOptions): Promise<string> {
 
   const ask = async (step: string, path: string, params: Record<string, string>): Promise<{ body: string; status: number }> => {
     signal.throwIfAborted()
+    await pace(signal)
     const url = `${SERVICE}/${path}?${new URLSearchParams({ t: token, ...params, v: '3' })}`
     let res: Response
     let body: string

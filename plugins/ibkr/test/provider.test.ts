@@ -75,9 +75,3 @@ test('a query without Account Information fails discover naming the section', ()
     (e) => e instanceof PluginError && e.kind === 'plugin-error' && /Account Information/.test(e.message))
 })
 
-test('sync is not built yet: it fails as a plugin error and writes nothing', async () => {
-  const s = service()
-  const ctx = testContext({ settings })
-  await assert.rejects(s.provider.sync(ctx), kind('plugin-error'))
-  assert.equal(ctx.goaldy.calls.length, 0)
-})

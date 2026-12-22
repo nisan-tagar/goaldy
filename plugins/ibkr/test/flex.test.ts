@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PluginError } from '@goaldy/sdk/plugin'
-import { fetchReport, sleep } from '../src/flex.ts'
+import { fetchReport, makePacer, sleep } from '../src/flex.ts'
 import { buildReport } from './fixtures/build-report.ts'
 
 const TOKEN = '123456789012345678901234'
@@ -65,7 +65,7 @@ test('"not ready" (1019) is asked again, after a wait, until the report is ready
   const f = fakeFetch([sent, notReady, notReady, report])
   const waits: number[] = []
   const wait = async (ms: number) => { waits.push(ms) }
-  assert.equal(await fetchReport(options(f.fetch, { wait })), report)
+  assert.equal(await fetchReport(options(f.fetch, { wait, pace: async () => {} })), report)
   assert.equal(f.urls.filter((u) => u.includes('/GetStatement')).length, 3)
   assert.equal(waits.length, 3, 'one wait before each collection')
   assert.ok(waits.every((ms) => ms >= 1000), 'never more than one request a second')
@@ -139,4 +139,24 @@ test('the default wait ends early when the signal aborts', async () => {
   const pending = sleep(60_000, controller.signal)
   controller.abort(new Error('stopped'))
   await assert.rejects(pending, /stopped/)
+})
+
+test('the pacer keeps requests a second apart and ten to a minute', async () => {
+  let clock = 0
+  const waits: number[] = []
+  const wait = async (ms: number) => { waits.push(ms); clock += ms }
+  const pace = makePacer(wait, () => clock)
+  const signal = new AbortController().signal
+  const at: number[] = []
+  for (let i = 0; i < 12; i++) { await pace(signal); at.push(clock) }
+  for (let i = 1; i < at.length; i++) assert.ok(at[i]! - at[i - 1]! >= 1000, `request ${i}`)
+  for (let i = 10; i < at.length; i++) assert.ok(at[i]! - at[i - 10]! >= 60_000, `request ${i} within a minute of ten others`)
+  assert.equal(waits[0], 1000)
+})
+
+test('every request of a report goes through the pacer it is given', async () => {
+  const { fetch } = fakeFetch([sent, notReady, report])
+  let paced = 0
+  await fetchReport(options(fetch, { pace: async () => { paced++ } }))
+  assert.equal(paced, 3)
 })
