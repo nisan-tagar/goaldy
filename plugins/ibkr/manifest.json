@@ -12,5 +12,6 @@
     { "id": "queryId", "type": "text", "required": true },
     { "id": "tokenExpires", "type": "date", "required": false }
   ],
-  "sync": { "refreshes": ["positions", "trades", "transactions", "valuations"], "minInterval": 360 }
+  "sync": { "refreshes": ["positions", "trades", "transactions", "valuations"], "minInterval": 360 },
+  "maxJobMinutes": 30
 }

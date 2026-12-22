@@ -115,7 +115,10 @@ export interface FlexStatement {
   equity: EquityDay[]
   trades: Trade[]
   cashTransactions: CashTransaction[]
-  /** The sections the query lacks. A section present with no rows is not missing. */
+  /**
+   * The sections the query lacks. A section present with no rows is not missing; Trades or Open
+   * Positions holding rows only at another level of detail is.
+   */
   missing: Section[]
 }
 
@@ -246,12 +249,27 @@ function rowsOf(section: unknown, row: string): Element[] {
   return Array.isArray(rows) ? rows.filter(isElement) : []
 }
 
+/**
+ * The rows of a section at one level of detail (`EXECUTION` trades, `SUMMARY` positions); a row
+ * without the attribute counts. `onlyOther` when the section holds rows, of any element, but none
+ * at that level: the level is unticked in the query, which is a missing section, not an empty one.
+ */
+function leveled(section: unknown, row: string, level: string): { rows: Element[]; onlyOther: boolean } {
+  const all = rowsOf(section, row)
+  const rows = all.filter((el) => { const v = el.levelOfDetail; return v === undefined || String(v).trim().toUpperCase() === level })
+  const children = isElement(section) && Object.values(section).some((v) => typeof v === 'object' && v !== null)
+  return { rows, onlyOther: rows.length === 0 && children }
+}
+
 function statementOf(st: Element): FlexStatement {
   const s = reader('FlexStatement', st)
-  const missing = SECTIONS.filter((name) => st[name] === undefined)
+  const openPositions = leveled(st.OpenPositions, 'OpenPosition', 'SUMMARY')
+  const tradeRows = leveled(st.Trades, 'Trade', 'EXECUTION')
+  const missing = SECTIONS.filter((name) => st[name] === undefined
+    || (name === 'OpenPositions' && openPositions.onlyOther) || (name === 'Trades' && tradeRows.onlyOther))
   const info = isElement(st.AccountInformation) ? reader('AccountInformation', st.AccountInformation) : null
 
-  const positions = rowsOf(st.OpenPositions, 'OpenPosition').map((el): Position => {
+  const positions = openPositions.rows.map((el): Position => {
     const r = reader('OpenPosition', el)
     return {
       conid: r.text('conid'), isin: r.text('isin'), symbol: r.need('symbol'), description: r.text('description'),
@@ -275,7 +293,7 @@ function statementOf(st: Element): FlexStatement {
     }
   })
 
-  const trades = rowsOf(st.Trades, 'Trade').map((el): Trade => {
+  const trades = tradeRows.rows.map((el): Trade => {
     const r = reader('Trade', el)
     return {
       transactionID: r.need('transactionID'), tradeID: r.text('tradeID'), ibExecID: r.text('ibExecID'),

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { JobAccount, PluginPermission } from '@goaldy/sdk'
+import { GoaldyApiError, type GoaldyClient, type JobAccount, type PluginPermission } from '@goaldy/sdk'
 import { PluginError, type SyncOutcome } from '@goaldy/sdk/plugin'
 import { fakeGoaldy, testContext, type TestContext } from '@goaldy/sdk/testing'
 import { makeProvider } from '../src/provider.ts'
-import { spans } from '../src/sync.ts'
-import { buildReport, type BuildOptions } from './fixtures/build-report.ts'
+import { fitState, spans, type SavedSync } from '../src/sync.ts'
+import { buildReport } from './fixtures/build-report.ts'
 
 const TOKEN = '123456789012345678901234'
 const settings = { token: TOKEN, queryId: '987654' }
@@ -23,7 +23,7 @@ const answer = (status: string, more: string) =>
 const sent = answer('Success', '<ReferenceCode>5555555555</ReferenceCode>')
 
 /** A fake Flex Web Service, a virtual clock that the waits move, and a provider over them. */
-function service(build: Build = SAME) {
+function service(build: Build = SAME, budgetMs?: number) {
   const urls: URL[] = []
   const signals: (AbortSignal | null | undefined)[] = []
   const pending: string[] = []
@@ -42,7 +42,9 @@ function service(build: Build = SAME) {
     return new Response(pending.shift() ?? 'nothing pending')
   }) as typeof globalThis.fetch
   const wait = async (ms: number) => { clock += ms }
-  return { provider: makeProvider({ fetch, wait, now: () => clock }), urls, signals, at }
+  const provider = (budget = budgetMs) => makeProvider({ fetch, wait, now: () => clock, ...(budget !== undefined ? { budgetMs: budget } : {}) })
+  const requests = () => urls.filter((u) => u.pathname.endsWith('/SendRequest')).map((u) => (u.searchParams.get('fd') ? `${u.searchParams.get('fd')}-${u.searchParams.get('td')}` : 'period'))
+  return { provider: provider(), withBudget: provider, urls, signals, at, requests }
 }
 
 function context(accounts = LINKS, more: { state?: Record<string, unknown> | null; permissions?: PluginPermission[]; currency?: string } = {}): TestContext {
@@ -51,9 +53,13 @@ function context(accounts = LINKS, more: { state?: Record<string, unknown> | nul
 }
 /** The same Goaldy, the next job: the state the last one saved. */
 const again = (ctx: TestContext, out: SyncOutcome): TestContext => ({ ...ctx, state: out.state ?? null })
+/** The same Goaldy with one call answered by `over` (which may hand on to the fake). */
+const intercept = (ctx: TestContext, over: Partial<GoaldyClient>): TestContext =>
+  ({ ...ctx, goaldy: new Proxy(ctx.goaldy, { get: (t, k) => (k in over ? over[k as keyof GoaldyClient] : Reflect.get(t, k)) }) })
 
 const of = (out: SyncOutcome, id: string) => out.perAccount.find((a) => a.externalId === id)!
 const writes = (ctx: TestContext) => ctx.goaldy.calls.map((c) => `${c.method} ${c.path.replace(/^\/api/, '')}`)
+const stateOf = (out: SyncOutcome) => out.state as unknown as SavedSync
 
 test('a first sync writes each linked account: statement, trades, dividends, conversions, deposits, month ends', async () => {
   const s = service()
@@ -68,23 +74,22 @@ test('a first sync writes each linked account: statement, trades, dividends, con
   assert.match(of(out, 'U0000002').warnings[0]!, /ACME {2}261218C00200000 is an option/)
   assert.equal(out.message, undefined)
   assert.deepEqual(out.accounts.map((a) => a.externalId), ['U0000001', 'U0000002'])
-  // Every write is the route's own body, in major units (the fake refuses minor units).
-  const acme = ctx.goaldy.trades.find((t) => t.trade.externalId === '9000000203')!
+  const acme = ctx.goaldy.trades.find((t) => t.trade.externalId === 'div-7000000001')!
   assert.deepEqual([acme.accountId, acme.trade.amount, acme.trade.note], ['acc-1', 10.62, 'Gross 12.50, tax withheld 1.88'])
   assert.deepEqual(ctx.goaldy.valuations.map((v) => [v.accountId, v.row.asOfDate]), [['acc-1', '2026-11-30'], ['acc-2', '2026-11-30']])
   assert.deepEqual(ctx.goaldy.statements.map((st) => [st.accountId, st.statement.date]), [['acc-1', '2026-12-01'], ['acc-2', '2026-12-01']])
   // The order per account: the statement, the trades, the cash rows, the month ends.
   assert.deepEqual(writes(ctx).filter((w) => w.includes('acc-1')).map((w) => w.split('/')[3]), ['positions', 'trades', 'trades', 'trades', 'trades', 'trades', 'trades', 'valuations'])
-  assert.ok(ctx.progressed.some((p) => /U0000001: trades/.test(p.message)))
+  assert.ok(ctx.progressed.some((p) => /U0000001: 2026-11-01 to 2026-12-01/.test(p.message)))
   assert.ok(ctx.progressed.some((p) => /Fetching the report from 2026-11-01 to 2026-12-01/.test(p.message)))
+  assert.deepEqual(Object.keys(stateOf(out).accounts.U0000001!), ['h', 'w'], 'the backfill is done: no next span')
 })
 
-test('the first sync asks from History from to yesterday; every fetch carries ctx.signal', async () => {
+test('the first sync asks the query\'s period, then History from to yesterday; every fetch carries ctx.signal', async () => {
   const s = service()
   const ctx = context()
   await s.provider.sync(ctx)
-  const request = s.urls.find((u) => u.pathname.endsWith('/SendRequest'))!
-  assert.deepEqual([request.searchParams.get('fd'), request.searchParams.get('td')], ['20261101', '20261201'])
+  assert.deepEqual(s.requests(), ['period', '20261101-20261201'])
   assert.ok(s.signals.length > 0 && s.signals.every((sig) => sig === ctx.signal))
 })
 
@@ -96,30 +101,87 @@ test('the same report synced twice writes nothing new', async () => {
   const calls = ctx.goaldy.calls.length
   const second = await s.provider.sync(again(ctx, first))
   assert.deepEqual([ctx.goaldy.trades.length, ctx.goaldy.transactions.length, ctx.goaldy.valuations.length], [trades, transactions, valuations])
-  const sentNow = writes(ctx).slice(calls)
-  assert.ok(!sentNow.some((w) => w.includes('/trades')), 'no trade is sent again')
+  assert.ok(!writes(ctx).slice(calls).some((w) => w.includes('/trades')), 'no trade is sent again')
   assert.deepEqual(of(second, 'U0000001').counts, { unchanged: 4 }) // the statement, two deposits, a month end
   assert.deepEqual(second.state, first.state)
-  // A later sync asks with the query's own period.
-  const last = s.urls.filter((u) => u.pathname.endsWith('/SendRequest')).at(-1)!
-  assert.equal(last.searchParams.get('fd'), null)
+  assert.deepEqual(s.requests().slice(2), ['period'], 'a later sync asks with the query\'s own period only')
 })
 
+const noTax: Build = () => SAME(null).split('\n').filter((l) => !l.includes('transactionID="9000000204"')).join('\n')
+
 test('a dividend whose tax row arrives in a later report is replaced by the net one, once', async () => {
-  const noTax: Build = () => SAME(null).split('\n').filter((l) => !l.includes('transactionID="9000000204"')).join('\n')
   let build = noTax
   const s = service((r) => build(r))
   const ctx = context([LINKS[0]!])
   const first = await s.provider.sync(ctx)
-  assert.equal(ctx.goaldy.trades.find((t) => t.trade.externalId === '9000000203')!.trade.amount, 12.5)
+  assert.equal(ctx.goaldy.trades.find((t) => t.trade.externalId === 'div-7000000001')!.trade.amount, 12.5)
   build = SAME
   const second = await s.provider.sync(again(ctx, first))
   assert.deepEqual(of(second, 'U0000001').counts, { corrected: 1, unchanged: 4 })
-  const acme = ctx.goaldy.trades.filter((t) => t.trade.externalId === '9000000203')
+  const acme = ctx.goaldy.trades.filter((t) => t.trade.externalId === 'div-7000000001')
   assert.deepEqual(acme.map((t) => [t.trade.amount, t.trade.note]), [[10.62, 'Gross 12.50, tax withheld 1.88']])
   const third = await s.provider.sync(again(ctx, second))
   assert.deepEqual(of(third, 'U0000001').counts, { unchanged: 4 })
   assert.equal(writes(ctx).filter((w) => w.startsWith('DELETE')).length, 1)
+})
+
+test('a delete that finds nothing and a post answering unchanged is "could not correct", never counted', async () => {
+  let build = noTax
+  const s = service((r) => build(r))
+  const ctx = context([LINKS[0]!])
+  const first = await s.provider.sync(ctx)
+  build = SAME
+  const blocked = intercept(again(ctx, first), {
+    deleteTrade: async () => { throw new GoaldyApiError(404, { error: 'No trade div-7000000001 written by this link' }, 'DELETE /trades') },
+  })
+  const second = await s.provider.sync(blocked)
+  assert.equal(of(second, 'U0000001').counts.corrected, undefined)
+  assert.equal(of(second, 'U0000001').counts.removed, undefined)
+  assert.ok(of(second, 'U0000001').warnings.some((w) => /Could not correct the dividend of ACME of 2026-11-16/.test(w)))
+})
+
+test('one refused trade is a warning for that trade: the account carries on, and the trade is tried next sync', async () => {
+  const s = service()
+  const base = context([LINKS[0]!])
+  const ctx = intercept(base, {
+    postTrade: async (accountId, trade) => {
+      if (trade.externalId === '9000000102') throw new GoaldyApiError(400, { error: 'Invalid trade' }, 'POST /trades')
+      return base.goaldy.postTrade(accountId, trade)
+    },
+  })
+  const out = await s.provider.sync(ctx)
+  assert.equal(of(out, 'U0000001').error, undefined)
+  assert.equal(of(out, 'U0000001').counts.trades, 2)
+  assert.ok(of(out, 'U0000001').warnings.some((w) => /9000000102.*HTTP 400.*Invalid trade/.test(w)))
+  assert.equal(stateOf(out).accounts.U0000001!.w['9000000102'], undefined)
+  const next = await s.provider.sync(again(base, out))
+  assert.equal(of(next, 'U0000001').counts.trades, 1)
+})
+
+test('a 5xx is the account\'s error; the other account syncs and the failed one keeps its saved state', async () => {
+  const s = service()
+  const base = context()
+  const ctx = intercept(base, {
+    putValuations: async (accountId, rows) => {
+      if (accountId === 'acc-2') throw new GoaldyApiError(503, { error: 'busy' }, 'PUT /valuations')
+      return base.goaldy.putValuations(accountId, rows)
+    },
+  })
+  const kept = { v: 2, accounts: { U0000002: { h: '2026-11-01', n: '2026-11-01', w: {} } } }
+  const out = await s.provider.sync({ ...ctx, state: kept })
+  assert.equal(of(out, 'U0000002').error, 'plugin-error')
+  assert.match(of(out, 'U0000002').warnings.at(-1)!, /Goaldy refused a write \(HTTP 503\): busy/)
+  assert.equal(of(out, 'U0000001').error, undefined)
+  assert.deepEqual(stateOf(out).accounts.U0000002, kept.accounts.U0000002)
+  assert.match(out.message!, /1 of 2 linked accounts did not sync/)
+})
+
+test('when every linked account fails, the job fails', async () => {
+  const s = service()
+  const ctx = context(LINKS, { permissions: ['positions:write', 'trades:write', 'trades:delete', 'transactions:write'] })
+  await assert.rejects(s.provider.sync(ctx), (e) => e instanceof PluginError && e.kind === 'plugin-error' && /HTTP 403/.test(e.message))
+  const missing = service()
+  await assert.rejects(missing.provider.sync(context([link('U0000009', 'acc-9')])), (e) => e instanceof PluginError && /U0000009 is not in the Flex Query's report/.test(e.message))
 })
 
 test('a query without a section a link needs fails naming it, before anything is written; an empty one does not', async () => {
@@ -130,8 +192,7 @@ test('a query without a section a link needs fails naming it, before anything is
     assert.equal(ctx.goaldy.calls.length, 0)
   }
   const empty = service(() => buildReport({ period: { from: '20261101', to: '20261201' }, empty: ['Trades', 'CashTransactions'] }))
-  const ctx = context()
-  const out = await empty.provider.sync(ctx)
+  const out = await empty.provider.sync(context())
   assert.deepEqual(of(out, 'U0000001').counts, { statements: 1, value_points: 1 })
   // A section the links do not need may be missing.
   const noTrades = service(() => buildReport({ period: { from: '20261101', to: '20261201' }, omit: ['Trades'] }))
@@ -139,12 +200,22 @@ test('a query without a section a link needs fails naming it, before anything is
   assert.deepEqual(of(await noTrades.provider.sync(statementOnly), 'U0000001').counts, { statements: 1, transfers: 2 })
 })
 
+test('the Flex Query\'s Trades level unticked: the sync fails naming Trades, and nothing is taken back', async () => {
+  let build = SAME
+  const s = service((r) => build(r))
+  const ctx = context([LINKS[0]!])
+  const first = await s.provider.sync(ctx)
+  build = () => SAME(null).replaceAll('levelOfDetail="EXECUTION"', 'levelOfDetail="ORDER"')
+  const calls = ctx.goaldy.calls.length
+  await assert.rejects(s.provider.sync(again(ctx, first)), (e) => e instanceof PluginError && /Trades/.test(e.message))
+  assert.deepEqual(writes(ctx).slice(calls), [])
+})
+
 test('an account the report holds but no link names is written nowhere', async () => {
   const s = service()
   const ctx = context([LINKS[0]!])
   const out = await s.provider.sync(ctx)
   assert.ok(ctx.goaldy.calls.every((c) => !c.path.includes('acc-2')))
-  assert.ok(ctx.goaldy.transactions.every((t) => t.accountId === 'acc-1'))
   assert.deepEqual(out.perAccount.map((a) => a.externalId), ['U0000001'])
   assert.deepEqual(out.accounts.map((a) => a.externalId), ['U0000001', 'U0000002'])
 })
@@ -158,19 +229,14 @@ test('a linked account missing from the report gets an error: the sync is partia
   assert.equal(of(out, 'U0000001').error, undefined)
   assert.match(out.message!, /1 of 2 linked accounts did not sync/)
   assert.ok(ctx.goaldy.calls.every((c) => !c.path.includes('acc-2')))
-  // Its next sync backfills again: nothing was remembered for it.
-  assert.deepEqual(Object.keys((out.state as { accounts: object }).accounts), ['U0000001'])
+  assert.deepEqual(Object.keys(stateOf(out).accounts), ['U0000001'])
 })
 
-test('a Goaldy refusal fails that account only, and keeps its saved state', async () => {
+test('the saved state of an account this job was not handed is carried forward unchanged', async () => {
   const s = service()
-  const ctx = context(LINKS, { permissions: ['positions:write', 'trades:write', 'trades:delete', 'transactions:write'] })
-  const out = await s.provider.sync(ctx)
-  for (const id of ['U0000001', 'U0000002']) {
-    assert.equal(of(out, id).error, 'plugin-error')
-    assert.match(of(out, id).warnings.at(-1)!, /Goaldy refused a write \(HTTP 403\)/)
-  }
-  assert.deepEqual((out.state as { accounts: object }).accounts, {})
+  const other = { h: '2025-01-01', w: { 123: ['2026-11-20', 'aaaaaaaaaaaaaaaa', 't'] } }
+  const out = await s.provider.sync(context([LINKS[0]!], { state: { v: 2, accounts: { U0000002: other } } }))
+  assert.deepEqual(stateOf(out).accounts.U0000002, other)
 })
 
 test('when the Goaldy account\'s currency is not the base currency, only the statement and cash movements sync', async () => {
@@ -199,36 +265,68 @@ test('many decimals, negative zero and a currency with no minor unit reach Goald
   assert.deepEqual([by('9000000250')!.amount, by('9000000252')!.amount, by('9000000252')!.currency], [1000, 1235, 'JPY'])
   assert.equal(by('9000000251'), undefined)
   assert.ok(of(out, 'U0000001').warnings.some((w) => /9000000251.*rounds to nothing/.test(w)))
-  const small = ctx.goaldy.trades.find((t) => t.trade.externalId === '9000000253')!
+  const small = ctx.goaldy.trades.find((t) => t.trade.externalId === 'div-7000000050')!
   assert.deepEqual([small.trade.amount, small.trade.note], [0.09, 'Gross 0.11, tax withheld 0.02']) // 0.105 - 0.0150000001 = 0.0899999999
 })
 
+/** Rows only in the span holding November 2026; the older spans have the sections, empty. */
+const history: Build = (r) => {
+  if (r === null) return SAME(null)
+  const period = { from: r.fd, to: r.td }
+  return r.td >= '20261130' ? buildReport({ period }) : buildReport({ period, empty: ['Trades', 'CashTransactions', 'EquitySummaryInBase', 'OpenPositions'] })
+}
+
 test('a first sync from long ago asks in spans of at most 365 days, oldest first, paced', async () => {
-  const asked: string[] = []
-  const s = service((r) => {
-    asked.push(`${r!.fd}-${r!.td}`)
-    const period = { from: r!.fd, to: r!.td }
-    return r!.td >= '20261130' ? buildReport({ period }) : buildReport({ period, empty: ['Trades', 'CashTransactions', 'EquitySummaryInBase', 'OpenPositions'] })
-  })
+  const s = service(history)
   const ctx = context([link('U0000001', 'acc-1', '2024-06-01')])
   const out = await s.provider.sync(ctx)
-  assert.deepEqual(asked, ['20240601-20241201', '20241202-20251201', '20251202-20261201'])
+  assert.deepEqual(s.requests(), ['period', '20240601-20241201', '20241202-20251201', '20251202-20261201'])
   assert.equal(of(out, 'U0000001').error, undefined)
   assert.equal(of(out, 'U0000001').counts.trades, 3)
   for (let i = 1; i < s.at.length; i++) assert.ok(s.at[i]! - s.at[i - 1]! >= 1000, `request ${i} a second after the last`)
   for (let i = 10; i < s.at.length; i++) assert.ok(s.at[i]! - s.at[i - 10]! >= 60_000, `request ${i}: ten a minute`)
-  assert.equal(ctx.goaldy.statements.length, 1, 'only the latest report\'s statement is written')
+  assert.equal(ctx.goaldy.statements.length, 1, 'only the current report\'s statement is written')
 })
 
-test('a link whose History from moves earlier backfills again; one already synced reads only the latest report', async () => {
+test('a backfill past its time budget stops after a span and the next sync goes on from the next one, writing nothing twice', async () => {
+  const s = service(history)
+  const ctx = context([link('U0000001', 'acc-1', '2024-06-01')])
+  const first = await s.withBudget(1).sync(ctx)
+  assert.deepEqual(s.requests(), ['period', '20240601-20241201'])
+  assert.match(first.message!, /synced up to 2024-12-01; the next sync goes on from 2024-12-02/)
+  assert.equal(stateOf(first).accounts.U0000001!.n, '2024-12-02')
+  const second = await s.withBudget(60_000_000).sync(again(ctx, first))
+  assert.deepEqual(s.requests().slice(2), ['period', '20241202-20251201', '20251202-20261201'])
+  assert.equal(stateOf(second).accounts.U0000001!.n, undefined)
+  const posted = ctx.goaldy.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/trades')).map((c) => (c.body as { externalId: string }).externalId)
+  assert.equal(new Set(posted).size, posted.length, 'no trade sent twice')
+  assert.ok(posted.length > 0)
+})
+
+test('a link whose History from moves earlier backfills again from it', async () => {
   const s = service()
   const ctx = context()
   const first = await s.provider.sync(ctx)
   const earlier = [link('U0000001', 'acc-1', '2025-11-01'), LINKS[1]!]
   const next = await s.provider.sync({ ...again(ctx, first), accounts: earlier })
-  const requests = s.urls.filter((u) => u.pathname.endsWith('/SendRequest')).slice(1)
-  assert.deepEqual(requests.map((u) => u.searchParams.get('fd')), ['20251101', '20251202'])
-  assert.equal((next.state as { accounts: Record<string, { historyFrom: string }> }).accounts.U0000001!.historyFrom, '2025-11-01')
+  assert.deepEqual(s.requests().slice(2), ['period', '20251101-20251201', '20251202-20261201'])
+  assert.equal(stateOf(next).accounts.U0000001!.h, '2025-11-01')
+  assert.equal(stateOf(next).accounts.U0000002!.h, '2026-11-01')
+})
+
+test('a state over its cap forgets the oldest remembered rows first, and says so once', async () => {
+  const w: Record<string, [string, string, 't']> = {}
+  for (let i = 0; i < 3000; i++) w[`${9100000000 + i}`] = [`2026-${String(1 + (i % 11)).padStart(2, '0')}-10`, 'abcdef0123456789', 't']
+  const state: SavedSync = { v: 2, accounts: { U0000009: { h: '2026-01-01', w: { ...w } } } }
+  const dropped = fitState(state)
+  assert.ok(dropped > 0)
+  assert.ok(new TextEncoder().encode(JSON.stringify(state)).length <= 64 * 1024 - 1024)
+  const left = Object.values(state.accounts.U0000009!.w).map((e) => e[0]).sort()
+  const gone = Object.entries(w).filter(([id]) => !(id in state.accounts.U0000009!.w)).map(([, e]) => e[0]).sort()
+  assert.ok(gone.at(-1)! <= left[0]!, 'the oldest went first')
+  const s = service()
+  const out = await s.provider.sync(context([LINKS[0]!], { state: { v: 2, accounts: { U0000009: { h: '2026-01-01', w } } } }))
+  assert.match(out.message!, /The saved state was full: the \d+ oldest remembered trades were forgotten/)
 })
 
 test('the token is in no message, warning, progress line or saved state', async () => {
@@ -247,8 +345,7 @@ test('a sync without a token fails as sign-in and asks nothing', async () => {
 
 test('an unreadable saved state is forgotten, never trusted', async () => {
   const s = service()
-  const ctx = context(LINKS, { state: { v: 1, accounts: { U0000001: { historyFrom: 'soon', written: 7 } } } })
-  const out = await s.provider.sync(ctx)
+  const out = await s.provider.sync(context(LINKS, { state: { v: 2, accounts: { U0000001: { h: 'soon', w: 7 } } } }))
   assert.equal(of(out, 'U0000001').counts.trades, 3)
 })
 

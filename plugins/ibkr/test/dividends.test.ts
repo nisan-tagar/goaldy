@@ -14,12 +14,12 @@ test('a dividend and its tax row are one dividend of what reached the account, g
   assert.deepEqual(warnings, [])
   assert.deepEqual(dividends.map((d) => d.request), [
     {
-      kind: 'dividend', date: '2026-11-16', externalId: '9000000203', amount: 10.62, // 12.50 - 1.88, exactly
+      kind: 'dividend', date: '2026-11-16', externalId: 'div-7000000001', amount: 10.62, // 12.50 - 1.88, exactly
       symbol: 'ACME', isin: 'US0000000101', securityExternalId: '100000001', name: 'ACME WIDGETS INC', currency: 'USD', securityKind: 'stock',
       note: 'Gross 12.50, tax withheld 1.88',
     },
     {
-      kind: 'dividend', date: '2026-11-20', externalId: '9000000205', amount: 40,
+      kind: 'dividend', date: '2026-11-20', externalId: 'div-7000000002', amount: 40,
       symbol: 'GLBX', isin: 'US0000000202', securityExternalId: '100000002', name: 'GLOBEX WORLD EQUITY ETF', currency: 'USD', securityKind: 'etf',
     },
   ])
@@ -75,7 +75,7 @@ test('a payment in lieu is a dividend; a reversal in the same action nets in', (
   const again = { ...div, transactionID: '9000000212', amount: exact('12.40') }
   const { dividends } = dividendsFor(with_(inLieu, reversal, again, tax), FROM)
   assert.equal(dividends.length, 1)
-  assert.equal(dividends[0]!.externalId, '9000000203')
+  assert.equal(dividends[0]!.externalId, 'div-7000000001')
   assert.equal(dividends[0]!.request.amount, 10.52)
   assert.equal(dividends[0]!.request.note, 'Gross 12.40, tax withheld 1.88')
 })
@@ -89,7 +89,7 @@ test('a tax row arriving in a later report keeps the id and changes the fingerpr
 })
 
 test('nothing dated before the first day is planned', () => {
-  assert.deepEqual(dividendsFor(one, '2026-11-17').dividends.map((d) => d.externalId), ['9000000205'])
+  assert.deepEqual(dividendsFor(one, '2026-11-17').dividends.map((d) => d.externalId), ['div-7000000002'])
 })
 
 test('a built report without Cash Transactions plans no dividend', () => {
@@ -126,4 +126,12 @@ test('a dividend rounding to nothing is skipped with a warning', () => {
   const { dividends, warnings } = dividendsFor(with_({ ...div, amount: exact('0.004') }), FROM)
   assert.equal(dividends.length, 0)
   assert.match(warnings[0]!, /ACME.*nets to 0\.00/)
+})
+
+test('a dividend\'s id is its corporate action, whichever of its rows the report still holds', () => {
+  const [all] = dividendsFor(with_(div, tax), FROM).dividends
+  const replacement = { ...div, transactionID: '9000000231', amount: exact('12.40') }
+  const [later] = dividendsFor(with_(replacement, tax), FROM).dividends
+  assert.equal(all!.externalId, 'div-7000000001')
+  assert.equal(later!.externalId, 'div-7000000001')
 })

@@ -1,18 +1,15 @@
 /**
  * check, discover and sync.
  *
- * A sync fetches the report, then writes each linked account (`sync.ts`). An account's first
- * sync backfills from its History from: one report per span of at most 365 days, oldest first,
- * up to yesterday, every request paced to one a second and ten a minute. Later syncs fetch one
- * report with the query's own period. Every fetch carries `ctx.signal`.
+ * A sync is `syncAll` (`sync.ts`): the query's own period, and for an account still backfilling,
+ * spans of at most 365 days from its History from, written one at a time. Every request is paced
+ * to one a second and ten a minute, and every fetch carries `ctx.signal`.
  */
 import { PluginError, type SyncContext, type SyncProvider } from '@goaldy/sdk/plugin'
-import type { AccountOutcome } from '@goaldy/sdk'
 import { accountsOf } from './accounts.ts'
-import { addDays } from './corrections.ts'
 import { fetchReport, makePacer, sleep, type Pace, type Wait } from './flex.ts'
 import { parseReport, type FlexReport } from './report.ts'
-import { needsBackfill, readState, requireSections, spans, syncAccount, type SavedSync } from './sync.ts'
+import { BACKFILL_BUDGET_MS, syncAll } from './sync.ts'
 
 export interface ProviderDeps {
   /** Stands in for the global fetch in tests. */
@@ -21,6 +18,8 @@ export interface ProviderDeps {
   wait?: Wait | undefined
   /** Stands in for the clock in tests (milliseconds since the epoch). */
   now?: (() => number) | undefined
+  /** How long a sync keeps starting backfill spans, in milliseconds. */
+  budgetMs?: number | undefined
 }
 
 /** The token and query ID, or a sign-in failure naming the one missing. Never echoes a value. */
@@ -56,43 +55,7 @@ export function makeProvider(deps: ProviderDeps = {}): SyncProvider {
     async sync(ctx) {
       credentials(ctx)
       const pace = makePacer(wait, now)
-      const saved = readState(ctx.state)
-      const yesterday = addDays(new Date(now()).toISOString().slice(0, 10), -1)
-      const first = ctx.accounts.filter((a) => needsBackfill(saved, a))
-      const from = first.map((a) => a.historyFrom).sort()[0]
-      const ranges = from === undefined ? [] : spans(from, yesterday)
-
-      const reports: FlexReport[] = []
-      if (ranges.length === 0) {
-        ctx.progress('Fetching the report')
-        reports.push(await report(ctx, pace))
-      } else {
-        for (const [i, range] of ranges.entries()) {
-          ctx.progress(`Fetching the report from ${range.from} to ${range.to} (${i + 1} of ${ranges.length})`)
-          reports.push(await report(ctx, pace, range))
-        }
-      }
-
-      requireSections(reports, ctx.accounts)
-
-      const perAccount: AccountOutcome[] = []
-      const next: SavedSync = { v: 1, accounts: {} }
-      for (const link of ctx.accounts) {
-        // A link with nothing to backfill reads only the latest report: the earlier spans were another link's.
-        const mine = first.includes(link) ? reports : reports.slice(-1)
-        const { outcome, state } = await syncAccount(ctx, link, mine, saved.accounts[link.externalId])
-        perAccount.push(outcome)
-        const keep = state ?? saved.accounts[link.externalId]
-        if (keep !== undefined) next.accounts[link.externalId] = keep
-      }
-
-      const failed = perAccount.filter((a) => a.error !== undefined).length
-      return {
-        perAccount,
-        accounts: accountsOf(reports.at(-1)!),
-        state: { ...next },
-        ...(failed > 0 ? { message: `${failed} of ${perAccount.length} linked account${perAccount.length === 1 ? '' : 's'} did not sync: see each account's warnings.` } : {}),
-      }
+      return syncAll(ctx, { fetch: (range) => report(ctx, pace, range), now, budgetMs: deps.budgetMs ?? BACKFILL_BUDGET_MS })
     },
   }
 }

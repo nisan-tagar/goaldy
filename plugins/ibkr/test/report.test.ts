@@ -167,3 +167,15 @@ test('a trade carries its sub-category and whether it opens or closes', () => {
     ['ACME', 'COMMON', 'O'], ['ACME', 'COMMON', 'O'], ['GLBX', 'ETF', 'O'], ['EUR.USD', '', ''],
   ])
 })
+
+test('only EXECUTION trades and SUMMARY positions count; a section holding only other levels is missing', () => {
+  const lots = buildReport().replaceAll('levelOfDetail="EXECUTION"', 'levelOfDetail="ORDER"').replaceAll('levelOfDetail="SUMMARY"', 'levelOfDetail="LOT"')
+  const [one] = parseReport(lots).statements
+  assert.deepEqual([one!.trades.length, one!.positions.length], [0, 0])
+  assert.deepEqual(one!.missing, ['OpenPositions', 'Trades'])
+  const mixed = buildReport().replace('notes="P" openCloseIndicator="O" transactionType="ExchTrade" levelOfDetail="EXECUTION"', 'notes="P" openCloseIndicator="O" transactionType="ExchTrade" levelOfDetail="CLOSED_LOT"')
+  const [m] = parseReport(mixed).statements
+  assert.deepEqual([m!.trades.length, m!.missing], [3, []])
+  const orders = buildReport().replace(/<Trades>[\s\S]*?<\/Trades>/, '<Trades>\n<Order accountId="U0000001" levelOfDetail="ORDER" />\n</Trades>')
+  assert.deepEqual(parseReport(orders).statements[0]!.missing, ['Trades'])
+})

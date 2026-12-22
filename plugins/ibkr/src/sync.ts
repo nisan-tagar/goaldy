@@ -1,19 +1,24 @@
 /**
- * One sync: the reports already fetched, written through `ctx.goaldy` for each linked account.
+ * One sync, written through `ctx.goaldy`.
  *
- * Per linked account, in this order: the statement of the latest report; then, when the trades
- * option is on and the Goaldy account's currency is the broker's base currency, trades, dividends
- * and conversions of every report, oldest first, through the corrections; then deposits and
- * withdrawals; then month-end values. An account the report lacks gets an `error` (the job is
- * `partial`); an account the report holds but no link names is written nowhere.
+ * 1. The report with the query's own period. Each linked account's statement is written from it
+ *    first: its answer gives the Goaldy account's currency.
+ * 2. For each account still backfilling (never synced from its History from, or paused part way),
+ *    one span of at most 365 days at a time, oldest first: fetched, then written, then the
+ *    account's next span start is remembered. Past the time budget, the rest waits for the next
+ *    sync (the job's state is saved only with its result, never at its deadline).
+ * 3. The query's own period again, for every account: trades, dividends and conversions through
+ *    the corrections (when the trades option is on and the currencies match), deposits and
+ *    withdrawals, month-end values (when on and the currencies match).
  *
- * Counts are the routes' own answers: what they wrote, what they already held (`unchanged`), and
- * what they did not write because it is before History from (`before_history`).
+ * An account the report lacks, a Goaldy refusal of the account, or Goaldy out of reach is that
+ * account's `error` (`partial`); when every linked account fails, the job fails. One refused trade
+ * is a warning for that trade. Counts are the routes' own answers.
  */
-import type { AccountOutcome, FeedTransaction, FeedValuation, JobAccount, StatementResult } from '@goaldy/sdk'
-import { PluginError, type SyncContext } from '@goaldy/sdk/plugin'
-import { baseCurrencyOf } from './accounts.ts'
-import { addDays, planCorrections, type Written } from './corrections.ts'
+import { JOB_STATE_MAX_BYTES, type AccountOutcome, type FeedValuation, type JobAccount, type JobError, type ProviderAccount, type StatementResult } from '@goaldy/sdk'
+import { PluginError, type SyncContext, type SyncOutcome } from '@goaldy/sdk/plugin'
+import { accountsOf, baseCurrencyOf } from './accounts.ts'
+import { addDays, planCorrections, type RowKind, type Written } from './corrections.ts'
 import { dividendsFor } from './dividends.ts'
 import type { PlannedTrade } from './fingerprint.ts'
 import { monthEnds } from './history.ts'
@@ -22,15 +27,18 @@ import { statementFor } from './statement.ts'
 import { tradesFor } from './trades.ts'
 import { transfersFor } from './transfers.ts'
 
-/** What one account keeps between syncs. */
+/** What one account keeps between syncs, in short keys: the state is capped at 64 KiB. */
 export interface AccountState {
   /** The History from its backfill started at: an earlier one backfills again. */
-  historyFrom: string
-  written: Written
+  h: string
+  /** The next span's first day while a backfill is paused part way; absent once done. */
+  n?: string | undefined
+  /** What was written: id to [date, fingerprint, kind]. */
+  w: Written
 }
 
 export interface SavedSync {
-  v: 1
+  v: 2
   accounts: Record<string, AccountState>
 }
 
@@ -39,25 +47,26 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** The saved state, or an empty one: anything unreadable is forgotten, never trusted. */
 export function readState(state: unknown): SavedSync {
-  const out: SavedSync = { v: 1, accounts: {} }
-  if (!isRecord(state) || state.v !== 1 || !isRecord(state.accounts)) return out
+  const out: SavedSync = { v: 2, accounts: {} }
+  if (!isRecord(state) || state.v !== 2 || !isRecord(state.accounts)) return out
   for (const [id, a] of Object.entries(state.accounts)) {
-    if (!isRecord(a) || typeof a.historyFrom !== 'string' || !DAY.test(a.historyFrom) || !isRecord(a.written)) continue
-    const written: Record<string, readonly [string, string]> = {}
-    for (const [tid, entry] of Object.entries(a.written)) {
-      if (Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && DAY.test(entry[0]) && typeof entry[1] === 'string') {
-        written[tid] = [entry[0], entry[1]]
+    if (!isRecord(a) || typeof a.h !== 'string' || !DAY.test(a.h) || !isRecord(a.w)) continue
+    if (a.n !== undefined && (typeof a.n !== 'string' || !DAY.test(a.n))) continue
+    const w: Record<string, readonly [string, string, RowKind]> = {}
+    for (const [tid, e] of Object.entries(a.w)) {
+      if (Array.isArray(e) && e.length === 3 && typeof e[0] === 'string' && DAY.test(e[0]) && typeof e[1] === 'string' && (e[2] === 't' || e[2] === 'd')) {
+        w[tid] = [e[0], e[1], e[2]]
       }
     }
-    out.accounts[id] = { historyFrom: a.historyFrom, written }
+    out.accounts[id] = { h: a.h, ...(a.n ? { n: a.n } : {}), w }
   }
   return out
 }
 
-/** Whether a link has never synced from its History from: its first sync backfills. */
-export function needsBackfill(state: SavedSync, link: JobAccount): boolean {
-  const kept = state.accounts[link.externalId]
-  return kept === undefined || link.historyFrom < kept.historyFrom
+/** The day a link's backfill starts or resumes at; null when it has none to do. */
+export function backfillFrom(kept: AccountState | undefined, link: JobAccount): string | null {
+  if (kept === undefined || link.historyFrom < kept.h) return link.historyFrom
+  return kept.n ?? null
 }
 
 /** The most days one request may span (the service's documented limit). */
@@ -65,8 +74,7 @@ export const SPAN_DAYS = 365
 
 /**
  * `from` to `to` in spans of at most SPAN_DAYS days, oldest first; none when `from` is after `to`.
- * Cut from the end, so the latest span is a whole one (the one a link without backfill reads)
- * and only the oldest may be short.
+ * Cut from the end, so the latest span is a whole one and only the oldest may be short.
  */
 export function spans(from: string, to: string): { from: string; to: string }[] {
   const out: { from: string; to: string }[] = []
@@ -95,20 +103,19 @@ function needed(link: JobAccount): Section[] {
 
 /**
  * Fails the sync, before anything is written, when the query lacks a section a link needs. A
- * section present with no rows is not missing.
+ * section present with no rows is not missing; Trades or Open Positions at another level of
+ * detail only is.
  */
-export function requireSections(reports: FlexReport[], links: JobAccount[]): void {
+export function requireSections(report: FlexReport, links: JobAccount[]): void {
   const lacking = new Set<Section>()
   for (const link of links) {
     const want = needed(link)
-    for (const r of reports) {
-      const st = r.statements.find((s) => s.accountId === link.externalId)
-      for (const m of st?.missing ?? []) if (want.includes(m)) lacking.add(m)
-    }
+    const st = report.statements.find((s) => s.accountId === link.externalId)
+    for (const m of st?.missing ?? []) if (want.includes(m)) lacking.add(m)
   }
   if (lacking.size === 0) return
   const names = [...lacking].map((m) => SECTION_NAMES[m])
-  throw new PluginError('plugin-error', `The Flex Query has no ${names.join(', ')} section${names.length === 1 ? '' : 's'}: tick ${names.length === 1 ? 'it' : 'them'} in the query.`)
+  throw new PluginError('plugin-error', `The Flex Query has no ${names.join(', ')} section${names.length === 1 ? '' : 's'} (or only at another level of detail): tick ${names.length === 1 ? 'it' : 'them'} in the query.`)
 }
 
 type Counts = Record<string, number>
@@ -129,6 +136,10 @@ interface ApiError { status: number; body: unknown }
 const isApiError = (e: unknown): e is ApiError & Error =>
   e instanceof Error && e.name === 'GoaldyApiError' && typeof (e as Partial<ApiError>).status === 'number'
 
+/** Refusals about one row (a bad row, a security not found, a conflict): never the account's. */
+const ROW_REFUSALS = new Set([400, 404, 409, 413, 422])
+const rowRefusal = (e: unknown): e is ApiError & Error => isApiError(e) && ROW_REFUSALS.has(e.status)
+
 /** A refusal from Goaldy as one short line. */
 function refusal(e: ApiError): string {
   const body = e.body
@@ -136,136 +147,273 @@ function refusal(e: ApiError): string {
   return `Goaldy refused a write (HTTP ${e.status})${said ? `: ${said.slice(0, 200)}` : ''}.`
 }
 
-export interface AccountResult {
-  outcome: AccountOutcome
-  /** The account's next state; undefined keeps the one saved. */
-  state: AccountState | undefined
+const label = (t: PlannedTrade) => `the ${t.request.kind}${t.request.symbol ? ` of ${t.request.symbol}` : ''} of ${t.date}`
+
+/** One linked account through one job. */
+interface Run {
+  link: JobAccount
+  counts: Counts
+  warnings: string[]
+  error?: JobError | undefined
+  /** The working state; saved only when the account does not fail. */
+  state: AccountState
+  /** The broker's base currency, and whether the Goaldy account is in it. */
+  base: string | null
+  sameCurrency: boolean
+  /** Its backfill reached yesterday in this job: the last span already held the query's period. */
+  caughtUp?: boolean | undefined
 }
 
-/** Syncs one linked account from the reports (oldest first; the last is the latest). */
-export async function syncAccount(ctx: SyncContext, link: JobAccount, reports: FlexReport[], kept: AccountState | undefined): Promise<AccountResult> {
-  const counts: Counts = {}
-  const warnings: string[] = []
-  const id = link.externalId
-  const statements = reports
-    .map((r) => r.statements.find((s) => s.accountId === id))
-    .filter((s): s is FlexStatement => s !== undefined && s.to >= link.historyFrom)
-  const latest = reports.at(-1)?.statements.find((s) => s.accountId === id)
-  if (latest === undefined) {
-    return {
-      outcome: { externalId: id, counts, warnings: [`${id} is not in the Flex Query's report: add the account to the query, or unlink it.`], error: 'plugin-error' },
-      state: undefined,
+/** Records a failure as the account's error; an abort (the deadline) still ends the job. */
+function failed(ctx: SyncContext, run: Run, e: unknown): void {
+  if (ctx.signal.aborted) throw e
+  if (isApiError(e)) { run.error = 'plugin-error'; run.warnings.push(refusal(e)); return }
+  if (e instanceof PluginError) { run.error = e.kind; run.warnings.push(e.message); return }
+  run.error = 'plugin-error'
+  run.warnings.push(`Goaldy could not be reached: ${e instanceof Error ? e.message.slice(0, 200) : 'unknown failure'}.`)
+}
+
+/** Writes the account's statement from the current report and learns the Goaldy account's currency. */
+async function writeStatement(ctx: SyncContext, run: Run, st: FlexStatement): Promise<void> {
+  const { link, counts, warnings } = run
+  const base = baseCurrencyOf(st)
+  run.base = base
+  ctx.progress(`${link.externalId}: the statement of ${st.to}`)
+  const planned = statementFor(st)
+  warnings.push(...planned.warnings)
+  const answer = await ctx.goaldy.putPositions(link.accountId, planned.request)
+  let currency: string | null = null
+  if (answer.beforeHistory === 1) {
+    add(counts, 'before_history')
+    warnings.push(`The statement of ${st.to} is before History from (${link.historyFrom}): not written.`)
+  } else {
+    const result = answer as StatementResult
+    currency = result.currency
+    add(counts, result.unchanged ? 'unchanged' : 'statements')
+    if (result.replacedHousehold) add(counts, 'replaced_household')
+  }
+  run.sameCurrency = currency === base
+  if (currency !== null && !run.sameCurrency && (on(link, 'trades') || on(link, 'valueHistory'))) {
+    warnings.push(`The Goaldy account is in ${currency} and the broker's base currency is ${base}: only the statement and cash movements sync. Trades, dividends, conversions and value history need the two to match.`)
+  }
+}
+
+/** Trades, dividends and conversions of one statement, through the corrections. */
+async function writeTrades(ctx: SyncContext, run: Run, st: FlexStatement, from: string): Promise<void> {
+  const { link, counts, warnings } = run
+  const trades = tradesFor(st, from)
+  const dividends = dividendsFor(st, from)
+  warnings.push(...trades.warnings, ...dividends.warnings)
+  const prev = run.state.w
+  const c = planCorrections(prev, [...trades.trades, ...dividends.dividends], { from: st.from > from ? st.from : from, to: st.to })
+  warnings.push(...c.warnings)
+  const next: Record<string, readonly [string, string, RowKind]> = { ...c.next }
+  const changed = new Set<string>(), notFound = new Set<string>(), stuck = new Set<string>()
+
+  for (const r of c.remove) {
+    ctx.signal.throwIfAborted()
+    try {
+      await ctx.goaldy.deleteTrade(link.accountId, r.externalId)
+      if (r.why === 'gone') add(counts, 'removed')
+    } catch (e) {
+      if (isApiError(e) && e.status === 404) {
+        // Not this link's (the household's, another link's) or already gone: nothing taken back.
+        notFound.add(r.externalId)
+      } else if (rowRefusal(e)) {
+        warnings.push(`Could not take back trade ${r.externalId} of ${r.date}: ${refusal(e)}`)
+        stuck.add(r.externalId)
+        const old = prev[r.externalId]
+        if (old) next[r.externalId] = old // tried again next sync
+        continue
+      } else {
+        throw e
+      }
     }
+    if (r.why === 'changed') changed.add(r.externalId)
   }
 
-  try {
-    const base = baseCurrencyOf(latest)
-    ctx.progress(`${id}: the statement of ${latest.to}`)
-    const planned = statementFor(latest)
-    warnings.push(...planned.warnings)
-    const answer = await ctx.goaldy.putPositions(link.accountId, planned.request)
-    let currency: string | null = null
-    if (answer.beforeHistory === 1) {
-      add(counts, 'before_history')
-      warnings.push(`The statement of ${latest.to} is before History from (${link.historyFrom}): not written.`)
+  for (const t of c.write) {
+    if (stuck.has(t.externalId)) continue
+    ctx.signal.throwIfAborted()
+    let got
+    try {
+      got = await ctx.goaldy.postTrade(link.accountId, t.request)
+    } catch (e) {
+      if (!rowRefusal(e)) throw e
+      warnings.push(`Goaldy did not take ${label(t)} (${t.externalId}): ${refusal(e)}`)
+      delete next[t.externalId]
+      continue
+    }
+    if (got.beforeHistory === 1) { add(counts, 'before_history'); delete next[t.externalId]; continue }
+    const unchanged = 'unchanged' in got && got.unchanged
+    if (changed.has(t.externalId)) {
+      if (notFound.has(t.externalId) && unchanged) {
+        warnings.push(`Could not correct ${label(t)}: Goaldy holds ${t.externalId} as the household's or another connection's, so it was left as it is.`)
+      } else {
+        add(counts, 'corrected')
+      }
     } else {
-      const result = answer as StatementResult
-      currency = result.currency
-      add(counts, result.unchanged ? 'unchanged' : 'statements')
-      if (result.replacedHousehold) add(counts, 'replaced_household')
+      add(counts, unchanged ? 'unchanged' : KIND_COUNT[t.request.kind] ?? 'trades')
     }
-    const sameCurrency = currency === base
-    const blocked = currency !== null && !sameCurrency
-    if (blocked && (on(link, 'trades') || on(link, 'valueHistory'))) {
-      warnings.push(`The Goaldy account is in ${currency} and the broker's base currency is ${base}: only the statement and cash movements sync. Trades, dividends, conversions and value history need the two to match.`)
-    }
-
-    let written: Written = kept?.written ?? {}
-    if (on(link, 'trades') && sameCurrency) {
-      ctx.progress(`${id}: trades, dividends and conversions`)
-      for (const st of statements) {
-        const trades = tradesFor(st, link.historyFrom)
-        const dividends = dividendsFor(st, link.historyFrom)
-        warnings.push(...trades.warnings, ...dividends.warnings)
-        const now: PlannedTrade[] = [...trades.trades, ...dividends.dividends]
-        const window = { from: st.from > link.historyFrom ? st.from : link.historyFrom, to: st.to }
-        const c = planCorrections(written, now, window)
-        warnings.push(...c.warnings)
-        const changed = new Set<string>()
-        for (const r of c.remove) {
-          ctx.signal.throwIfAborted()
-          try {
-            await ctx.goaldy.deleteTrade(link.accountId, r.externalId)
-          } catch (e) {
-            // Already gone (a sync that failed after its delete): nothing to take back.
-            if (!(isApiError(e) && e.status === 404)) throw e
-          }
-          if (r.why === 'changed') changed.add(r.externalId)
-          else add(counts, 'removed')
-        }
-        const next: Record<string, readonly [string, string]> = { ...c.next }
-        for (const t of c.write) {
-          ctx.signal.throwIfAborted()
-          const got = await ctx.goaldy.postTrade(link.accountId, t.request)
-          if (got.beforeHistory === 1) { add(counts, 'before_history'); delete next[t.externalId]; continue }
-          if (changed.has(t.externalId)) add(counts, 'corrected')
-          else if ('unchanged' in got && got.unchanged) add(counts, 'unchanged')
-          else add(counts, KIND_COUNT[t.request.kind] ?? 'trades')
-        }
-        written = next
-      }
-    }
-
-    if (on(link, 'transfers')) {
-      ctx.progress(`${id}: deposits and withdrawals`)
-      const rows: FeedTransaction[] = []
-      for (const st of statements) {
-        const t = transfersFor(st, link)
-        rows.push(...t.transfers)
-        warnings.push(...t.warnings)
-      }
-      if (rows.length > 0) {
-        const got = await ctx.goaldy.postTransactions(rows)
-        add(counts, 'transfers', got.created)
-        add(counts, 'unchanged', got.unchanged)
-        add(counts, 'before_history', got.beforeHistory)
-        for (const e of [...got.errors, ...got.warnings]) warnings.push(`Goaldy on ${rows[e.index]?.description ?? `row ${e.index}`}: ${e.message}`)
-      }
-    }
-
-    if (on(link, 'valueHistory') && sameCurrency) {
-      ctx.progress(`${id}: month-end values`)
-      const byDate = new Map<string, FeedValuation>()
-      for (const st of statements) {
-        // An earlier span's last month is the next span's when the span ends inside it; a span
-        // ending on a month's last day has that month whole.
-        const own = st.to === latest.to ? st.to : addDays(st.to, 1)
-        for (const p of monthEnds(st.equity, link.historyFrom, own, base)) byDate.set(p.asOfDate, p)
-      }
-      // The latest report's statement writes its own day: a month end on that day is the statement's.
-      byDate.delete(latest.to)
-      const points = [...byDate.values()].sort((a, b) => (a.asOfDate < b.asOfDate ? -1 : 1))
-      if (points.length > 0) {
-        const got = await ctx.goaldy.putValuations(link.accountId, points)
-        add(counts, 'value_points', got.created + got.updated)
-        add(counts, 'unchanged', got.unchanged)
-        add(counts, 'before_history', got.beforeHistory)
-        add(counts, 'replaced_household', got.replacedHousehold.length)
-      }
-    }
-
-    return {
-      outcome: { externalId: id, counts, warnings: capped(warnings) },
-      state: { historyFrom: kept && kept.historyFrom < link.historyFrom ? kept.historyFrom : link.historyFrom, written },
-    }
-  } catch (e) {
-    if (ctx.signal.aborted) throw e
-    if (isApiError(e)) {
-      return { outcome: { externalId: id, counts, warnings: capped([...warnings, refusal(e)]), error: 'plugin-error' }, state: undefined }
-    }
-    if (e instanceof PluginError && e.kind === 'plugin-error') {
-      return { outcome: { externalId: id, counts, warnings: capped([...warnings, e.message]), error: 'plugin-error' }, state: undefined }
-    }
-    throw e
   }
+  run.state.w = next
+}
+
+/** Deposits and withdrawals of one statement. */
+async function writeTransfers(ctx: SyncContext, run: Run, st: FlexStatement): Promise<void> {
+  const { link, counts, warnings } = run
+  const t = transfersFor(st, link)
+  warnings.push(...t.warnings)
+  if (t.transfers.length === 0) return
+  const got = await ctx.goaldy.postTransactions(t.transfers)
+  add(counts, 'transfers', got.created)
+  add(counts, 'unchanged', got.unchanged)
+  add(counts, 'before_history', got.beforeHistory)
+  for (const e of [...got.errors, ...got.warnings]) warnings.push(`Goaldy on ${t.transfers[e.index]?.description ?? `row ${e.index}`}: ${e.message}`)
+}
+
+/** Month-end values of one statement, never on or after the current statement's day. */
+async function writeValues(ctx: SyncContext, run: Run, st: FlexStatement, own: string, currentTo: string): Promise<void> {
+  const points: FeedValuation[] = monthEnds(st.equity, run.link.historyFrom, own, run.base!).filter((p) => p.asOfDate < currentTo)
+  if (points.length === 0) return
+  const got = await ctx.goaldy.putValuations(run.link.accountId, points)
+  add(run.counts, 'value_points', got.created + got.updated)
+  add(run.counts, 'unchanged', got.unchanged)
+  add(run.counts, 'before_history', got.beforeHistory)
+  add(run.counts, 'replaced_household', got.replacedHousehold.length)
+}
+
+/** Everything of one statement after the account's statement: `own` is the day monthEnds leaves out the month of. */
+async function writeRows(ctx: SyncContext, run: Run, st: FlexStatement, from: string, own: string, currentTo: string): Promise<void> {
+  if (on(run.link, 'trades') && run.sameCurrency) await writeTrades(ctx, run, st, from)
+  if (on(run.link, 'transfers')) await writeTransfers(ctx, run, st)
+  if (on(run.link, 'valueHistory') && run.sameCurrency) await writeValues(ctx, run, st, own, currentTo)
+}
+
+/**
+ * The saved state held under JOB_STATE_MAX_BYTES, less room for the envelope: the oldest
+ * remembered rows go first. Answers how many went.
+ */
+export function fitState(state: SavedSync, max = JOB_STATE_MAX_BYTES - 1024): number {
+  const encoder = new TextEncoder()
+  const size = () => encoder.encode(JSON.stringify(state)).length
+  if (size() <= max) return 0
+  const all = Object.values(state.accounts).flatMap((a) => Object.entries(a.w).map(([id, e]) => ({ a, id, date: e[0] })))
+  all.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0))
+  let dropped = 0
+  while (size() > max && dropped < all.length) {
+    // In steps of a tenth of what is over, so a large state does not measure itself once a row.
+    const step = Math.max(1, Math.ceil(((size() - max) / Math.max(1, size())) * all.length))
+    for (const { a, id } of all.slice(dropped, dropped + step)) delete a.w[id]
+    dropped += step
+  }
+  return Math.min(dropped, all.length)
+}
+
+export interface SyncDeps {
+  /** One report: the query's own period, or a date range. */
+  fetch(range?: { from: string; to: string }): Promise<FlexReport>
+  /** The clock, in milliseconds. */
+  now(): number
+  /** How long the backfill may keep starting spans, in milliseconds. */
+  budgetMs: number
+}
+
+/** The default time a job keeps backfilling: the manifest asks 30 minutes, this leaves room to write. */
+export const BACKFILL_BUDGET_MS = 20 * 60_000
+
+export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOutcome> {
+  const started = deps.now()
+  const saved = readState(ctx.state)
+  const yesterday = addDays(new Date(started).toISOString().slice(0, 10), -1)
+
+  ctx.progress('Fetching the report')
+  const current = await deps.fetch()
+  requireSections(current, ctx.accounts)
+  const accounts: ProviderAccount[] = accountsOf(current)
+
+  const runs: Run[] = []
+  for (const link of ctx.accounts) {
+    const kept = saved.accounts[link.externalId]
+    const run: Run = { link, counts: {}, warnings: [], state: kept ? { ...kept, w: { ...kept.w } } : { h: link.historyFrom, w: {} }, base: null, sameCurrency: false }
+    runs.push(run)
+    const start = backfillFrom(kept, link)
+    if (start !== null) {
+      // A History from earlier than the one backfilled from starts over; otherwise it resumes.
+      if (kept === undefined || link.historyFrom < kept.h) run.state.h = link.historyFrom
+      if (start <= yesterday) run.state.n = start
+      else delete run.state.n
+    }
+    const st = current.statements.find((s) => s.accountId === link.externalId)
+    if (st === undefined) {
+      run.error = 'plugin-error'
+      run.warnings.push(`${link.externalId} is not in the Flex Query's report: add the account to the query, or unlink it.`)
+      continue
+    }
+    try { await writeStatement(ctx, run, st) } catch (e) { failed(ctx, run, e) }
+  }
+
+  // The backfill, a span at a time.
+  const backfilling = () => runs.filter((r) => r.error === undefined && r.state.n !== undefined)
+  let paused: string | null = null
+  const first = backfilling().map((r) => r.state.n!).sort()[0]
+  if (first !== undefined) {
+    const ranges = spans(first, yesterday)
+    for (const [i, range] of ranges.entries()) {
+      const due = backfilling().filter((r) => r.state.n! <= range.to)
+      if (due.length === 0) continue
+      if (i > 0 && deps.now() - started > deps.budgetMs) { paused = range.from; break }
+      ctx.progress(`Fetching the report from ${range.from} to ${range.to} (${i + 1} of ${ranges.length})`)
+      const report = await deps.fetch(range)
+      requireSections(report, due.map((r) => r.link))
+      for (const run of due) {
+        const st = report.statements.find((s) => s.accountId === run.link.externalId)
+        try {
+          if (st !== undefined) {
+            ctx.progress(`${run.link.externalId}: ${range.from} to ${range.to}`)
+            const from = run.state.n! > run.link.historyFrom ? run.state.n! : run.link.historyFrom
+            await writeRows(ctx, run, st, from, addDays(range.to, 1), currentTo(current, run))
+          }
+          const next = addDays(range.to, 1)
+          if (next > yesterday) { delete run.state.n; run.caughtUp = true } else run.state.n = next
+        } catch (e) { failed(ctx, run, e) }
+      }
+    }
+  }
+
+  // The query's own period, for every account.
+  for (const run of runs) {
+    if (run.error !== undefined || run.caughtUp) continue
+    const st = current.statements.find((s) => s.accountId === run.link.externalId)!
+    try {
+      ctx.progress(`${run.link.externalId}: trades, dividends, cash movements and month ends`)
+      await writeRows(ctx, run, st, run.link.historyFrom, st.to, st.to)
+    } catch (e) { failed(ctx, run, e) }
+  }
+
+  const ok = runs.filter((r) => r.error === undefined)
+  if (runs.length > 0 && ok.length === 0) {
+    const firstRun = runs[0]!
+    throw new PluginError(firstRun.error!, firstRun.warnings.at(-1) ?? 'No linked account synced.')
+  }
+
+  // Accounts this job was not handed keep their state as it was.
+  const next: SavedSync = { v: 2, accounts: { ...saved.accounts } }
+  for (const run of ok) next.accounts[run.link.externalId] = run.state
+  const dropped = fitState(next)
+
+  const perAccount: AccountOutcome[] = runs.map((r) => ({
+    externalId: r.link.externalId, counts: r.counts, warnings: capped(r.warnings), ...(r.error ? { error: r.error } : {}),
+  }))
+  const lines: string[] = []
+  const bad = runs.length - ok.length
+  if (bad > 0) lines.push(`${bad} of ${runs.length} linked account${runs.length === 1 ? '' : 's'} did not sync: see each account's warnings.`)
+  if (paused !== null) lines.push(`History is synced up to ${addDays(paused, -1)}; the next sync goes on from ${paused}.`)
+  if (dropped > 0) lines.push(`The saved state was full: the ${dropped} oldest remembered trades were forgotten, so a later change to them is not corrected.`)
+  return { perAccount, accounts, state: { ...next }, ...(lines.length > 0 ? { message: lines.join(' ') } : {}) }
+}
+
+/** The current statement's day, before which every month-end value lies. */
+function currentTo(current: FlexReport, run: Run): string {
+  return current.statements.find((s) => s.accountId === run.link.externalId)!.to
 }

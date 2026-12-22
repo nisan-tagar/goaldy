@@ -7,8 +7,10 @@
  *   a payment of its own.
  * - A tax row joins the payment with its `actionID`. Without one, it joins the one payment of its
  *   security on its day. Otherwise it is a warning, never a guess.
- * - The id is the payment's lowest `transactionID`, so a tax row arriving in a later report keeps
- *   the id and changes the fingerprint.
+ * - The id is `div-<actionID>` (the prefix keeps it apart from every `transactionID`), so a tax
+ *   row, a reversal or a replacement arriving in a later report keeps the id and changes the
+ *   fingerprint, whichever of the payment's rows the report still holds. Without an `actionID`,
+ *   the payment's lowest `transactionID`.
  * - The amount is in the base currency: each row times its own `fxRateToBase`, summed and rounded
  *   once. Gross and tax go in the note, in the payment's currency: tax withheld, or tax refunded
  *   when the tax rows net positive (a reversal). A payment netting to zero or
@@ -20,6 +22,9 @@ import { planned, type PlannedTrade } from './fingerprint.ts'
 import { amountText, convertSum } from './money.ts'
 import type { CashTransaction, FlexStatement, Exact } from './report.ts'
 import { securityKind } from './securities.ts'
+
+/** A dividend's id from its corporate action: never a `transactionID`, which is digits only. */
+export const ACTION_ID_PREFIX = 'div-'
 
 const PAYMENT = new Set(['Dividends', 'Payment In Lieu Of Dividends'])
 const TAX = 'Withholding Tax'
@@ -85,7 +90,7 @@ export function dividendsFor(statement: FlexStatement, from: string): PlannedDiv
     const suffix = currency === base ? '' : ` ${currency}`
     const request: TradeRequest & { externalId: string } = {
       kind: 'dividend', date,
-      externalId: rows.map((r) => r.transactionID).reduce(lowerId),
+      externalId: first.actionID ? `${ACTION_ID_PREFIX}${first.actionID}` : rows.map((r) => r.transactionID).reduce(lowerId),
       amount,
       symbol: first.symbol,
       ...(first.isin ? { isin: first.isin } : {}),
