@@ -52,6 +52,8 @@ jobs:
           echo '[]' > "$RUNNER_TEMP/versions.json"
           for id in $(jq -r '.ids[]' "$RUNNER_TEMP/set.json"); do
             [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue   # _template is never published
+            # The sample proves the checks and the smoke test; it writes invented figures, so it is never released or listed.
+            [ "$id" = sample ] && { echo "sample: never published"; continue; }
             version=$(jq -r .version "plugins/$id/manifest.json")
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::$id: its manifest's version is not a version"; exit 1; }
             tag="$id-$version"

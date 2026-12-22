@@ -100,7 +100,7 @@ if [ -n "${SMOKE_SDK_TARBALL:-}" ]; then
   [ -f "$SMOKE_SDK_TARBALL" ] || stop "SMOKE_SDK_TARBALL is not a file: $SMOKE_SDK_TARBALL"
   (cd "$T/src/sample" && npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund "$SMOKE_SDK_TARBALL" > /dev/null)
 elif [ "$PIN" = "0.0.0-unpublished" ]; then
-  stop "@goaldy/sdk is not on npm yet: plugins/sample pins the placeholder (docs/plugins/authoring.md, Before the SDK is on npm)."
+  stop "@goaldy/sdk is not on npm yet: plugins/sample pins the placeholder (docs/plugins/authoring.md, The SDK on npm)."
 else
   (cd "$T/src/sample" && npm ci --ignore-scripts --no-audit --no-fund > /dev/null)
 fi

@@ -279,16 +279,12 @@ after a household has seen it. The catalogue holds about 1,000 versions in all
 ([review.md](review.md#how-big-the-catalogue-can-be)). An update that asks a new
 permission always waits for the household's approval.
 
-## Before the SDK is on npm
+## The SDK on npm
 
-Until `@goaldy/sdk` is published, every `package.json` here pins the placeholder
-`0.0.0-unpublished`, and the checks stop on it with one line. To work before then with an SDK
-tarball you were given, install it without touching `package.json`:
+`@goaldy/sdk` is on npm, published with every Goaldy release. The template and the sample pin an
+exact version and commit their lockfile; a new plugin does the same. A plugin still on the old
+placeholder `0.0.0-unpublished` stops the checks with one line: pin a published version and commit
+the lockfile `npm install` writes.
 
-```bash
-npm install --no-save --no-package-lock --ignore-scripts /path/to/goaldy-sdk-X.Y.Z.tgz
-```
-
-Never commit that. On the day the SDK is published, the owner runs
-`node scripts/pin-sdk.mjs <version>`, which pins every plugin still on the placeholder to that
-version and writes its lockfile.
+The sample plugin is never released or listed in the catalogue: it writes invented figures and
+exists for the checks and the smoke test.
