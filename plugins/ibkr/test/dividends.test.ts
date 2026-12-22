@@ -96,3 +96,34 @@ test('a built report without Cash Transactions plans no dividend', () => {
   const [st] = parseReport(buildReport({ omit: ['CashTransactions'] })).statements
   assert.deepEqual(dividendsFor(st!, FROM), { dividends: [], warnings: [] })
 })
+
+test('a dividend\'s fingerprint is the same with and without its position in the report', () => {
+  const [held] = dividendsFor(one, FROM).dividends
+  const [soldOut] = dividendsFor({ ...one, positions: [], trades: [] }, FROM).dividends
+  assert.equal(held!.externalId, soldOut!.externalId)
+  assert.notEqual(held!.request.name, soldOut!.request.name)
+  assert.equal(held!.fingerprint, soldOut!.fingerprint)
+})
+
+test('rows with neither actionID nor conid are each their own payment', () => {
+  const a = { ...div, actionID: '', conid: '', transactionID: '9000000220', amount: exact('2') }
+  const b = { ...div, actionID: '', conid: '', transactionID: '9000000221', amount: exact('3') }
+  const { dividends } = dividendsFor(with_(a, b), FROM)
+  assert.deepEqual(dividends.map((d) => [d.externalId, d.request.amount]), [['9000000220', 2], ['9000000221', 3]])
+})
+
+test('tax rows netting positive (a reversal) read as tax refunded, never "withheld -x"', () => {
+  const refund = { ...tax, transactionID: '9000000222', amount: exact('1.88') }
+  const extra = { ...tax, transactionID: '9000000223', amount: exact('0.50') }
+  const [d] = dividendsFor(with_(div, tax, refund, extra), FROM).dividends
+  assert.equal(d!.request.amount, 13)
+  assert.equal(d!.request.note, 'Gross 12.50, tax refunded 0.50')
+  const [zero] = dividendsFor(with_(div, tax, refund), FROM).dividends
+  assert.equal(zero!.request.note, undefined)
+})
+
+test('a dividend rounding to nothing is skipped with a warning', () => {
+  const { dividends, warnings } = dividendsFor(with_({ ...div, amount: exact('0.004') }), FROM)
+  assert.equal(dividends.length, 0)
+  assert.match(warnings[0]!, /ACME.*nets to 0\.00/)
+})

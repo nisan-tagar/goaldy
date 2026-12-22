@@ -1,17 +1,22 @@
 /**
- * A trade's fingerprint: a stable hash of every field it writes, so a later report that changes a
- * written trade is seen whatever the provider calls the change (Decisions, 2026-12-22).
+ * A trade's fingerprint: a stable hash of its economic fields (date, kind, quantity, price, fees,
+ * amount, note), so a later report that changes a written trade is seen whatever the provider
+ * calls the change (Decisions, 2026-12-22). The security's name and kind are left out: they come
+ * from whatever the report holds that day (a position sold out takes its name with it), and a
+ * change to them is not a correction.
  */
 import { createHash } from 'node:crypto'
 import type { TradeRequest } from '@goaldy/sdk'
 
-/** The request as JSON with its keys sorted: the same fields give the same text. */
+/** The fields a fingerprint covers, in a fixed order. */
+export const ECONOMIC = ['date', 'kind', 'quantity', 'price', 'fees', 'amount', 'note'] as const
+
+/** The economic fields as JSON in a fixed order: the same fields give the same text. */
 function canonical(request: TradeRequest): string {
-  const entries = Object.entries(request).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  return JSON.stringify(entries)
+  return JSON.stringify(ECONOMIC.map((k) => [k, request[k] ?? null]))
 }
 
-/** Sixteen hex digits of SHA-256 over the request's fields. */
+/** Sixteen hex digits of SHA-256 over the request's economic fields. */
 export function fingerprint(request: TradeRequest): string {
   return createHash('sha256').update(canonical(request)).digest('hex').slice(0, 16)
 }

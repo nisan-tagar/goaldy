@@ -3,20 +3,22 @@
  * become one `dividend` trade of what reached the account. Pure.
  *
  * - A payment is the dividend rows (`Dividends`, `Payment In Lieu Of Dividends`) sharing an
- *   `actionID`; rows without one are a payment per security and day.
+ *   `actionID`; rows without one are a payment per security and day, and a row naming neither is
+ *   a payment of its own.
  * - A tax row joins the payment with its `actionID`. Without one, it joins the one payment of its
  *   security on its day. Otherwise it is a warning, never a guess.
  * - The id is the payment's lowest `transactionID`, so a tax row arriving in a later report keeps
  *   the id and changes the fingerprint.
  * - The amount is in the base currency: each row times its own `fxRateToBase`, summed and rounded
- *   once. Gross and tax go in the note, in the payment's currency. A payment netting to zero or
+ *   once. Gross and tax go in the note, in the payment's currency: tax withheld, or tax refunded
+ *   when the tax rows net positive (a reversal). A payment netting to zero or
  *   less is skipped with a warning. Interest rows are not logged.
  */
 import type { TradeRequest } from '@goaldy/sdk'
 import { baseCurrencyOf } from './accounts.ts'
 import { planned, type PlannedTrade } from './fingerprint.ts'
 import { amountText, convertSum } from './money.ts'
-import type { CashTransaction, FlexStatement, Micros } from './report.ts'
+import type { CashTransaction, FlexStatement, Exact } from './report.ts'
 import { securityKind } from './securities.ts'
 
 const PAYMENT = new Set(['Dividends', 'Payment In Lieu Of Dividends'])
@@ -36,13 +38,13 @@ interface Payment {
 const lowerId = (a: string, b: string): string =>
   (/^\d+$/.test(a) && /^\d+$/.test(b) ? (BigInt(a) <= BigInt(b) ? a : b) : (a <= b ? a : b))
 
-const sum = (rows: CashTransaction[]): Micros => rows.reduce((s, r) => s + r.amount, 0n)
+const sum = (rows: CashTransaction[]): Exact => rows.reduce((s, r) => s + r.amount, 0n)
 
 export function dividendsFor(statement: FlexStatement, from: string): PlannedDividends {
   const base = baseCurrencyOf(statement)
   const warnings: string[] = []
   const payments = new Map<string, Payment>()
-  const keyOf = (r: CashTransaction) => (r.actionID ? `action:${r.actionID}` : `day:${r.conid}:${r.date}`)
+  const keyOf = (r: CashTransaction) => (r.actionID ? `action:${r.actionID}` : r.conid ? `day:${r.conid}:${r.date}` : `row:${r.transactionID}`)
 
   for (const r of statement.cashTransactions) {
     if (!PAYMENT.has(r.type)) continue
@@ -90,8 +92,8 @@ export function dividendsFor(statement: FlexStatement, from: string): PlannedDiv
       ...(first.conid ? { securityExternalId: first.conid } : {}),
       name: held?.description || traded?.description || first.symbol,
       currency,
-      securityKind: (held ? securityKind(held.assetCategory, held.subCategory) : null) ?? 'stock',
-      ...(taxes.length > 0 ? { note: `Gross ${amountText(gross, currency)}${suffix}, tax withheld ${amountText(-tax, currency)}${suffix}` } : {}),
+      securityKind: (held ? securityKind(held.assetCategory, held.subCategory) : traded ? securityKind(traded.assetCategory, traded.subCategory) : null) ?? 'stock',
+      ...(tax !== 0n ? { note: `Gross ${amountText(gross, currency)}${suffix}, tax ${tax < 0n ? 'withheld' : 'refunded'} ${amountText(tax < 0n ? -tax : tax, currency)}${suffix}` } : {}),
     }
     dividends.push(planned(request))
   }

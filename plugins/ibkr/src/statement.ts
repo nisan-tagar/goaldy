@@ -1,11 +1,12 @@
 /**
  * The statement of one account: what the broker reports on the statement's last day. Pure.
- * Positions and their prices are in each security's own currency; cash is one line per currency;
+ * Positions and their prices are in each security's own currency, every digit the report gave
+ * kept (Goaldy rounds a price to the currency's minor unit itself); cash is one line per currency;
  * the broker's total is in the base currency, without accrued dividends and interest.
  */
 import type { StatementPosition, StatementRequest } from '@goaldy/sdk'
 import { baseCurrencyOf } from './accounts.ts'
-import { quantity } from './money.ts'
+import { decimal, decimalText, fitsGoaldyQuantity, QUANTITY_DECIMALS } from './money.ts'
 import { toMajor, type FlexStatement } from './report.ts'
 import { leftOut, securityKind } from './securities.ts'
 
@@ -23,12 +24,13 @@ export function statementFor(statement: FlexStatement): PlannedStatement {
     if (kind === null) { warnings.push(leftOut(p.symbol, p.assetCategory)); continue }
     if (p.position < 0n || p.side.toLowerCase() === 'short') { warnings.push(`${p.symbol} is a short position: left out.`); continue }
     if (p.position === 0n) continue
+    if (!fitsGoaldyQuantity(p.position)) { warnings.push(`${p.symbol}: ${decimalText(p.position)} shares has more than the ${QUANTITY_DECIMALS} decimals Goaldy holds: left out.`); continue }
     positions.push({
       symbol: p.symbol,
       ...(p.isin ? { isin: p.isin } : {}),
       ...(p.conid ? { externalId: p.conid } : {}),
-      quantity: quantity(p.position),
-      price: toMajor(p.markPrice, p.currency),
+      quantity: decimal(p.position),
+      price: decimal(p.markPrice),
       ...(p.costBasisMoney !== null ? { cost: toMajor(p.costBasisMoney, p.currency) } : {}),
       ...(p.description ? { name: p.description } : {}),
       currency: p.currency,

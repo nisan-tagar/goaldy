@@ -1,7 +1,8 @@
 /**
- * Reads an Activity Flex report: pure functions, no network. Money, quantities and prices are
- * exact integers of millionths (`exact`), never floats; `toMajor` rounds once to the currency's
- * minor unit and only then makes the number a feed route takes.
+ * Reads an Activity Flex report: pure functions, no network. Money, quantities, prices and rates
+ * are exact integers of 10^-18 (`exact`), never floats, so every digit the report gives is kept;
+ * `toMajor` rounds once to the currency's minor unit and only then makes the number a feed route
+ * takes.
  */
 import { PluginError } from '@goaldy/sdk/plugin'
 import { XMLParser } from 'fast-xml-parser'
@@ -10,20 +11,26 @@ import { XMLParser } from 'fast-xml-parser'
 export const SECTIONS = ['AccountInformation', 'OpenPositions', 'CashReport', 'EquitySummaryInBase', 'Trades', 'CashTransactions'] as const
 export type Section = typeof SECTIONS[number]
 
-/** A decimal as an exact integer of millionths: 12.50 is 12_500_000n. */
-export type Micros = bigint
+/** How many decimals an `Exact` holds: more than any report gives (a crypto quantity has 8). */
+export const SCALE = 18
+
+/** A decimal as an exact integer of 10^-18: 12.50 is 12_500_000_000_000_000_000n (`exact('12.50')`). */
+export type Exact = bigint
+
+/** One, as an `Exact`. */
+export const ONE: Exact = 10n ** BigInt(SCALE)
 
 export interface Position {
   conid: string
   isin: string
   symbol: string
   description: string
-  position: Micros
-  markPrice: Micros
-  positionValue: Micros
-  costBasisMoney: Micros | null
+  position: Exact
+  markPrice: Exact
+  positionValue: Exact
+  costBasisMoney: Exact | null
   currency: string
-  fxRateToBase: Micros
+  fxRateToBase: Exact
   assetCategory: string
   subCategory: string
   side: string
@@ -33,16 +40,16 @@ export interface Position {
 export interface CashBalance {
   /** A currency code, or `BASE_SUMMARY` for the total in the base currency. */
   currency: string
-  endingCash: Micros
+  endingCash: Exact
 }
 
 export interface EquityDay {
   reportDate: string
-  total: Micros
-  cash: Micros | null
-  stock: Micros | null
-  dividendAccruals: Micros | null
-  interestAccruals: Micros | null
+  total: Exact
+  cash: Exact | null
+  stock: Exact | null
+  dividendAccruals: Exact | null
+  interestAccruals: Exact | null
 }
 
 export interface Trade {
@@ -53,16 +60,20 @@ export interface Trade {
   dateTime: string
   tradeDate: string
   buySell: string
-  quantity: Micros
-  tradePrice: Micros
-  proceeds: Micros
-  ibCommission: Micros
+  quantity: Exact
+  tradePrice: Exact
+  proceeds: Exact
+  ibCommission: Exact
   /** The currency of `ibCommission`; the trade's own currency when the report leaves it out. */
   ibCommissionCurrency: string
-  netCash: Micros
+  netCash: Exact
   currency: string
-  fxRateToBase: Micros
+  fxRateToBase: Exact
   assetCategory: string
+  /** `ETF`, `COMMON`, `REIT`, `ADR`…; empty on a conversion. */
+  subCategory: string
+  /** `O` opens a position, `C` closes one (`C;O` both); empty on a conversion. */
+  openCloseIndicator: string
   conid: string
   isin: string
   symbol: string
@@ -75,9 +86,9 @@ export interface CashTransaction {
   type: string
   transactionID: string
   actionID: string
-  amount: Micros
+  amount: Exact
   currency: string
-  fxRateToBase: Micros
+  fxRateToBase: Exact
   /** `YYYY-MM-DDTHH:mm:ss`, or `YYYY-MM-DD` when it gives no time. */
   dateTime: string
   /** The day of `dateTime`. */
@@ -117,16 +128,16 @@ const fail = (message: string): never => { throw new PluginError('plugin-error',
 const DECIMAL = /^([+-]?)(\d*)(?:\.(\d*))?$/
 
 /**
- * A decimal string as an exact integer of millionths. Digits past the sixth are rounded half away
- * from zero (a report rarely has them). Negative zero is zero.
+ * A decimal string as an exact integer of 10^-18: every digit a report gives is kept. Digits past
+ * the eighteenth (never seen) are rounded half away from zero. Negative zero is zero.
  */
-export function exact(decimal: string): Micros {
+export function exact(decimal: string): Exact {
   const m = DECIMAL.exec(decimal.trim())
   if (!m || (m[2] === '' && (m[3] ?? '') === '')) return fail(`"${decimal.slice(0, 40)}" is not a decimal number.`)
   const [, sign, whole, fraction = ''] = m
-  let micros = BigInt(whole || '0') * 1_000_000n + BigInt(fraction.slice(0, 6).padEnd(6, '0'))
-  if (fraction.length > 6 && fraction[6]! >= '5') micros += 1n
-  return sign === '-' ? -micros : micros
+  let units = BigInt(whole || '0') * ONE + BigInt(fraction.slice(0, SCALE).padEnd(SCALE, '0'))
+  if (fraction.length > SCALE && fraction[SCALE]! >= '5') units += 1n
+  return sign === '-' ? -units : units
 }
 
 const minorDigits = new Map<string, number>()
@@ -144,12 +155,12 @@ function digitsOf(currency: string): number {
 }
 
 /**
- * Millionths as major units of `currency`, rounded once to its minor unit, half away from zero:
+ * An exact value as major units of `currency`, rounded once to its minor unit, half away from zero:
  * the number a feed route takes. Never negative zero.
  */
-export function toMajor(value: Micros, currency: string): number {
+export function toMajor(value: Exact, currency: string): number {
   const digits = digitsOf(currency)
-  const step = 10n ** BigInt(6 - digits)
+  const step = 10n ** BigInt(SCALE - digits)
   const abs = value < 0n ? -value : value
   const minor = (abs + step / 2n) / step
   if (minor === 0n) return 0
@@ -158,16 +169,29 @@ export function toMajor(value: Micros, currency: string): number {
   return Number(value < 0n ? `-${major}` : major)
 }
 
-const FLEX_DATE = /^(\d{4})-?(\d{2})-?(\d{2})(?:[;T ,](\d{2}):?(\d{2}):?(\d{2}))?$/
+const FLEX_DATE = /^(\d{4})-?(\d{2})-?(\d{2})(?:;(\d{2})(\d{2})(\d{2}))?$/
+const DATE_TIME_FORMAT = 'yyyyMMdd;HHmmss'
 
 function dateParts(value: string): { date: string; time: string | null } {
-  const m = FLEX_DATE.exec(value.trim())
-  const date = m ? `${m[1]}-${m[2]}-${m[3]}` : ''
-  const d = m ? new Date(`${date}T00:00:00Z`) : null
-  if (!m || !d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) {
+  const text = value.trim()
+  const m = FLEX_DATE.exec(text)
+  if (!m) {
+    // A date and time joined by anything but ";" (or by nothing): name the one format the plugin reads.
+    if (/^\d{8}\D?\d{6}$/.test(text) || /^\d{8}[^;]/.test(text)) {
+      return fail(`"${value.slice(0, 40)}" is not a date and time in ${DATE_TIME_FORMAT}: set the Flex Query's date format to yyyyMMdd, its time format to HHmmss and its separator to ";".`)
+    }
     return fail(`"${value.slice(0, 40)}" is not a date in yyyyMMdd: set the Flex Query's date format to yyyyMMdd.`)
   }
-  return { date, time: m[4] ? `${m[4]}:${m[5]}:${m[6]}` : null }
+  const date = `${m[1]}-${m[2]}-${m[3]}`
+  const d = new Date(`${date}T00:00:00Z`)
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) {
+    return fail(`"${value.slice(0, 40)}" is not a date in yyyyMMdd: set the Flex Query's date format to yyyyMMdd.`)
+  }
+  if (m[4] === undefined) return { date, time: null }
+  if (Number(m[4]) > 23 || Number(m[5]) > 59 || Number(m[6]) > 59) {
+    return fail(`"${value.slice(0, 40)}" has no real time of day: a time is HHmmss, from 000000 to 235959.`)
+  }
+  return { date, time: `${m[4]}:${m[5]}:${m[6]}` }
 }
 
 /** A Flex date (`yyyyMMdd`, with or without `;HHmmss`; or `yyyy-MM-dd`) as `YYYY-MM-DD`. */
@@ -175,7 +199,8 @@ export function flexDate(value: string): string {
   return dateParts(value).date
 }
 
-function flexDateTime(value: string): string {
+/** A Flex date and time (`yyyyMMdd;HHmmss`, or a bare date) as `YYYY-MM-DDTHH:mm:ss` (or `YYYY-MM-DD`). */
+export function flexDateTime(value: string): string {
   const { date, time } = dateParts(value)
   return time ? `${date}T${time}` : date
 }
@@ -197,14 +222,15 @@ const parser = new XMLParser({
 function reader(name: string, el: Element) {
   const raw = (attr: string): string | null => {
     const v = el[attr]
-    return typeof v === 'string' && v.trim() !== '' ? v : null
+    const t = typeof v === 'string' ? v.trim() : ''
+    return t !== '' ? t : null
   }
   const need = (attr: string): string => raw(attr) ?? fail(`The report's ${name} has no ${attr}: tick it in the Flex Query.`)
   return {
     text: (attr: string): string => raw(attr) ?? '',
     need,
-    num: (attr: string): Micros => exact(need(attr)),
-    optNum: (attr: string): Micros | null => { const v = raw(attr); return v === null ? null : exact(v) },
+    num: (attr: string): Exact => exact(need(attr)),
+    optNum: (attr: string): Exact | null => { const v = raw(attr); return v === null ? null : exact(v) },
     date: (attr: string): string => flexDate(need(attr)),
     optDate: (attr: string): string | null => { const v = raw(attr); return v === null ? null : flexDate(v) },
     dateTime: (attr: string): string => flexDateTime(need(attr)),
@@ -257,7 +283,8 @@ function statementOf(st: Element): FlexStatement {
       quantity: r.num('quantity'), tradePrice: r.num('tradePrice'), proceeds: r.num('proceeds'),
       ibCommission: r.num('ibCommission'), ibCommissionCurrency: r.text('ibCommissionCurrency') || r.need('currency'),
       netCash: r.num('netCash'), currency: r.need('currency'),
-      fxRateToBase: r.num('fxRateToBase'), assetCategory: r.need('assetCategory'), conid: r.text('conid'),
+      fxRateToBase: r.num('fxRateToBase'), assetCategory: r.need('assetCategory'),
+      subCategory: r.text('subCategory'), openCloseIndicator: r.text('openCloseIndicator'), conid: r.text('conid'),
       isin: r.text('isin'), symbol: r.need('symbol'), description: r.text('description'),
       notes: r.text('notes').split(';').map((n) => n.trim()).filter((n) => n !== ''),
     }

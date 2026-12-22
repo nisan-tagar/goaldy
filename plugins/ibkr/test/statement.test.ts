@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { parseReport, type FlexStatement } from '../src/report.ts'
+import { exact, parseReport, type FlexStatement } from '../src/report.ts'
 import { statementFor } from '../src/statement.ts'
 
 const recorded = readFileSync(new URL('./fixtures/report.xml.txt', import.meta.url), 'utf8')
@@ -39,7 +39,7 @@ test('a short position, a bond and a future are each left out with a warning nam
   const statement: FlexStatement = {
     ...one,
     positions: [
-      { ...acme, symbol: 'SHRT', side: 'Short', position: -5_000_000n, positionValue: -757_000_000n },
+      { ...acme, symbol: 'SHRT', side: 'Short', position: exact('-5'), positionValue: exact('-757') },
       { ...acme, symbol: 'BND1', assetCategory: 'BOND' },
       { ...acme, symbol: 'FUT1', assetCategory: 'FUT' },
       { ...acme, symbol: 'MUTF', assetCategory: 'FUND', subCategory: '' },
@@ -59,4 +59,18 @@ test('without value points there is no reported total; without cost there is no 
 test('the total is the latest day\'s, whatever order the rows come in', () => {
   const { request } = statementFor({ ...one, equity: [...one.equity].reverse() })
   assert.deepEqual(request.reportedTotal, { amount: 6916.01, currency: 'USD' })
+})
+
+test('a quantity and a price keep every digit the report gave', () => {
+  const acme = one.positions[0]!
+  const { request, warnings } = statementFor({ ...one, positions: [{ ...acme, symbol: 'PNNY', position: exact('1.5'), markPrice: exact('0.0067123456') }] })
+  assert.deepEqual(warnings, [])
+  assert.deepEqual([request.positions[0]!.quantity, request.positions[0]!.price], [1.5, 0.0067123456])
+})
+
+test('a quantity with more decimals than Goaldy holds is left out with a warning, never cut', () => {
+  const acme = one.positions[0]!
+  const { request, warnings } = statementFor({ ...one, positions: [{ ...acme, symbol: 'TINY', position: exact('0.00012345'), markPrice: exact('0.0067123456') }] })
+  assert.deepEqual(request.positions, [])
+  assert.match(warnings[0]!, /TINY: 0\.00012345 shares has more than the 6 decimals Goaldy holds/)
 })

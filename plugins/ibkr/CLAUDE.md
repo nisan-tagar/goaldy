@@ -37,9 +37,15 @@ with its own sections.
 | Positions | `OpenPosition`: `conid`, `isin`, `symbol`, `description`, `position`, `markPrice`, `positionValue`, `costBasisMoney`, `currency`, `fxRateToBase`, `assetCategory`, `subCategory`, `side`, `reportDate` (`levelOfDetail` `SUMMARY`) |
 | Cash | `CashReportCurrency`: `currency` (a code, or `BASE_SUMMARY`), `endingCash` |
 | Value by day | `EquitySummaryByReportDateInBase`: `reportDate`, `total`, `cash`, `stock`, `dividendAccruals`, `interestAccruals` |
-| Trades | `Trade`: `transactionID`, `tradeID`, `ibExecID`, `dateTime` (`yyyyMMdd;HHmmss`), `tradeDate`, `buySell`, `quantity`, `tradePrice`, `proceeds`, `ibCommission`, `netCash`, `currency`, `fxRateToBase`, `assetCategory`, `notes` (`levelOfDetail` `EXECUTION`) |
+| Trades | `Trade`: `transactionID`, `tradeID`, `ibExecID`, `dateTime` (`yyyyMMdd;HHmmss`), `tradeDate`, `buySell`, `quantity`, `tradePrice`, `proceeds`, `ibCommission`, `ibCommissionCurrency`, `netCash`, `currency`, `fxRateToBase`, `assetCategory`, `subCategory`, `openCloseIndicator`, `notes` (`levelOfDetail` `EXECUTION`) |
 | Cash transactions | `CashTransaction`: `type`, `transactionID`, `actionID` (dividends), `amount`, `currency`, `fxRateToBase`, `dateTime`, `settleDate`, `conid` |
 
+- CONFIRMED against the structure of a real report (2026-12-22): the section containers are
+  `AccountInformation`, `EquitySummaryInBase`, `CashReport`, `OpenPositions`, `Trades`,
+  `CashTransactions`; `SecuritiesInfo` and `ConversionRates` also exist and are not read. Every
+  trade row carries `ibCommissionCurrency`, `subCategory` (seen: `ETF`, `COMMON`, `REIT`, `ADR`;
+  empty on `CASH` rows), `openCloseIndicator` (`O`, `C`; empty on `CASH` rows) and
+  `transactionType` (`ExchTrade`). `dateTime` is `yyyyMMdd;HHmmss`.
 - A currency conversion is a `Trade` with `assetCategory` `CASH`.
 - Cash transaction types seen: `Dividends`, `Deposits/Withdrawals`, `Broker Interest Received`,
   `Broker Interest Paid`. `Withholding Tax` and `Payment In Lieu Of Dividends` exist and were not seen.
@@ -75,22 +81,28 @@ with its own sections.
 - 2026-12-22: each `P` execution is its own trade row.
 - 2026-12-22: a tax row the plugin cannot match to a dividend is a warning, never a guess.
 - 2026-12-22: corrections work from fingerprints of what was written, so they do not depend on how the provider marks a correction.
-- 2026-12-22: the feed routes take money in major units. The plugin parses each decimal string into an exact integer of millionths, does its arithmetic there, rounds once to the currency's minor unit, and only then makes the number it sends.
+- 2026-12-22: the feed routes take money in major units. The plugin parses each decimal string into an exact integer of 10^-18 (`Exact`: every digit a report gives, a crypto quantity or a weak currency's rate included), does its arithmetic there, rounds money once to the currency's minor unit, and only then makes the number it sends. (Revised: it was millionths, which cut `0.00012345` to `0.000123`.)
+- 2026-12-22: **quantities and prices keep every digit to the request.** A price is sent unrounded (a trade's base-currency price is the exact `tradePrice × fxRateToBase`); Goaldy rounds a price to the minor unit itself, with a float (`Math.round(price × 100)`), so 44.485 can store as 44.48. Goaldy refuses a quantity with more than six decimals (`shares`, 400), so such a position or trade is left out with a warning, never cut.
 - 2026-12-22: the recorded report is `test/fixtures/report.xml.txt`, not `report.xml`: the plugin check refuses any file it does not read (source, JSON, Markdown, text, the icon). Rewrite it with `node test/fixtures/write-report.ts`.
-- 2026-12-22: `exact` rounds digits past the sixth half away from zero; `toMajor` rounds half away from zero to the minor unit `Intl` gives the currency (JPY 0, KWD 3). A required field missing from a row fails as `plugin-error` naming the element and the field.
+- 2026-12-22: `exact` rounds digits past the eighteenth half away from zero; `toMajor` rounds half away from zero to the minor unit `Intl` gives the currency (JPY 0, KWD 3). A required field missing from a row fails as `plugin-error` naming the element and the field.
 - 2026-12-22: `fetchReport` ignores the `Url` the service answers and always collects from the fixed host, so the one destination stays the only one. It waits 2, 3, 5, 5, then 10 seconds before each collection (inside the pacing).
 - 2026-12-22: the setup guide ticks only the fields the plugin reads. For account information: account ID, alias, currency, customer type; never the address, email or date of birth. Currency rates are left off.
 - 2026-12-22: `check` and `discover` fail as `sign-in` when the token or query ID is empty, before asking anything. An account's `currencies` are the base currency, then every other currency of its cash and positions. `makeProvider({ fetch, wait })` lets tests stand in for the service; `provider` is `makeProvider()`.
 - 2026-12-22: the plugin writes stocks (`STK`; `etf` when the position's sub-category is ETF) and funds (`FUND`, `mutual_fund`); every other asset category is left out with a warning naming the symbol (`securities.ts`). A position of zero is skipped silently.
 - 2026-12-22: the statement states every cash currency the report lists, a zero line included; the total is the latest `EquitySummaryByReportDateInBase` day's, whatever order the rows come in.
 - 2026-12-22: **commission is the trade's `fees`, never inside an amount.** The trade route has no amount for a buy or sell: it moves price × shares, plus `fees` on a buy and less them on a sale, and `fees` is never negative. So `fees` is the commission's absolute value; a rebate (a positive commission) is not logged, with a warning.
-- 2026-12-22: a trade's price and fees are sent in the base currency: the row's value times its `fxRateToBase`, each rounded once (`convert`, `convertSum` in `money.ts`). The route rounds the price to the minor unit and multiplies, so a trade's cash in Goaldy can differ from the broker's `netCash` by that rounding; the statement is the authority for cash. A new security's quote currency is the trade's currency.
+- 2026-12-22: a trade's price and fees are sent in the base currency: the row's value times its `fxRateToBase`; the fees rounded once (`convertSum`), the price exact (`product`, in `money.ts`). The route rounds the price to the minor unit and multiplies, so a trade's cash in Goaldy can differ from the broker's `netCash` by that rounding; the statement is the authority for cash. A new security's quote currency is the trade's currency.
 - 2026-12-22: `report.ts` reads `ibCommissionCurrency` (the trade's currency when absent). A commission in the base currency is taken as is; in the trade's currency it is converted at the row's rate; in any third currency the trade is left out with a warning.
 - 2026-12-22: a conversion (`CASH`, symbol `A.B`, quantity in A, proceeds in B) is one `fx` row of the base currency's leg, signed, commission included and rounded once: the proceeds when B is the base, the bought or sold quantity when A is. A conversion between two other currencies has no base leg and is left out with a warning. Its note says what it was ("Buy 1000 EUR.USD at 1.085").
 - 2026-12-22: a trade whose `buySell` is neither `BUY` nor `SELL` (a cancellation's `BUY (Ca.)`, say) is left out with a warning until a real one is seen. A dividend reinvestment buy carries the note "Dividend reinvestment".
 - 2026-12-22: a dividend payment is the `Dividends` and `Payment In Lieu Of Dividends` rows sharing an `actionID` (rows without one: per security and day), so a reversal and its replacement net into one row. A tax row joins by `actionID`; without one, the one payment of its security on its day; otherwise it is a warning. The id is the payment's lowest `transactionID`, so a tax row arriving later keeps the id and changes the fingerprint. The amount is each row times its own rate, summed and rounded once; the note is in the payment's currency, the code added when it is not the base ("Gross 15.00 EUR, tax withheld 3.96 EUR"). A new security's name is the position's or a trade's description, else its symbol.
 - 2026-12-22: **a deposit's description is `IBKR deposit <transactionID>` (`IBKR withdrawal …`).** A cash row's identity in Goaldy is its natural key (account, date, amount, currency, description) plus an ordinal, and `externalId` is for reference only. With the broker's id in the description, two identical deposits on one day have two keys, each the same on every replay and whatever order the report lists them in; an ordinal alone would depend on that order. The broker's own text goes in the note. The row stays in its own currency.
-- 2026-12-22: a trade's fingerprint is 16 hex digits of SHA-256 over its request's fields, keys sorted (`fingerprint.ts`).
+- 2026-12-22: a trade's fingerprint is 16 hex digits of SHA-256 over its economic fields only: date, kind, quantity, price, fees, amount, note (`fingerprint.ts`). Never the security's name or kind: they come from whatever the report holds that day, so a position sold out would otherwise look like a correction.
+- 2026-12-22: a trade's security kind comes from the trade's own `subCategory` (ETF or stock); a dividend's from its position, else a trade of it, else stock.
+- 2026-12-22: a SELL whose `openCloseIndicator` holds `O` (a short sale, `C;O` included) and a BUY whose indicator holds `C` (a buy to cover) are left out with a warning, as a short position is.
+- 2026-12-22: `dateTime` must be `yyyyMMdd;HHmmss` (or a bare date); any other separator fails naming that format, and a time past 235959 fails. Every attribute is read trimmed.
+- 2026-12-22: dividend rows with neither an `actionID` nor a `conid` are each a payment of their own. Tax rows netting positive read "tax refunded"; netting to zero, no tax in the note. An amount that rounds to nothing (a dividend, a conversion, a deposit) is a warning, never silence.
+- 2026-12-22: **a deposit or withdrawal in a currency other than the linked account's is sent in its own currency.** That is the ledger's designed behaviour: currency is stored per row and converted when it reports (`docs/areas/transactions/ledger.md` in the app, "Currency is stored per row"); the transactions route resolves a row's own currency and never refuses it.
 
 **From the plugin spec, unchanged:**
 - A dividend is what reached the account; gross and tax go in the note ("Gross 12.50, tax withheld 1.88"). A payment netting to zero or less is skipped with a warning.
@@ -133,10 +145,7 @@ Each task is test first, then code, then a commit.
 
 - The withholding-tax grouping key, until a real tax row is seen.
 - The Flex error codes other than 1015 and 1019 in `src/flex.ts` come from the documentation as recalled, not a probe or the live page (the page refused an automated fetch): confirm 1012 (expired token), 1018 (pacing) and the "try again shortly" codes before the release.
-- `fxRateToBase` is held in millionths like everything else: a rate with more than six decimals (a weak currency to a strong base) loses its tail. Read the raw string if a later task needs the full rate.
-- `ibCommissionCurrency` on a real trade, and above all on a real conversion: the fixture assumes the trade's currency (the base for a conversion). Confirm on the maintainer's report before task 14.
-- A sale that opens a short position is not told from one that closes a long: the plugin does not read `openCloseIndicator`. The statement leaves the short position out; its trades are still logged.
-- A trade's `subCategory` is not read, so a security first named by a trade (one sold out before the statement) is created as `stock` even when it is an ETF.
+- The value of `ibCommissionCurrency` on a real conversion (the attribute is confirmed present; the fixture assumes the base). Check on the maintainer's report in task 14.
 
 ## Log
 

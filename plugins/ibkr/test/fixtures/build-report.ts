@@ -65,6 +65,9 @@ const security = {
   ACMEC: { conid: '100000004', isin: '', symbol: 'ACME  261218C00200000', description: 'ACME 18DEC26 200 C', listingExchange: 'CBOE' },
 } as const
 
+/** Each security's sub-category, as a trade row carries it (empty on a conversion). */
+const subCategory: Record<keyof typeof security | 'EURUSD', string> = { ACME: 'COMMON', GLBX: 'ETF', INIT: 'COMMON', ACMEC: 'C', EURUSD: '' }
+
 function position(account: string, s: keyof typeof security, p: Attrs): Attrs {
   const sec = security[s]
   return {
@@ -82,13 +85,14 @@ function trade(account: string, s: keyof typeof security | 'EURUSD', t: Attrs): 
     : security[s]
   return {
     accountId: account, currency: t.currency ?? BASE, fxRateToBase: t.fxRateToBase ?? '1',
-    assetCategory: t.assetCategory ?? 'STK', symbol: sec.symbol, description: sec.description,
+    assetCategory: t.assetCategory ?? 'STK', subCategory: t.subCategory ?? subCategory[s], symbol: sec.symbol, description: sec.description,
     conid: sec.conid, isin: sec.isin, listingExchange: sec.listingExchange,
     transactionID: t.transactionID!, tradeID: t.tradeID!, ibExecID: t.ibExecID!,
     dateTime: t.dateTime!, tradeDate: t.dateTime!.slice(0, 8), buySell: t.buySell!,
     quantity: t.quantity!, tradePrice: t.tradePrice!, proceeds: t.proceeds!,
     ibCommission: t.ibCommission!, ibCommissionCurrency: t.currency ?? BASE, netCash: t.netCash!,
-    notes: t.notes ?? '', levelOfDetail: 'EXECUTION',
+    notes: t.notes ?? '', openCloseIndicator: t.openCloseIndicator ?? (s === 'EURUSD' ? '' : t.buySell === 'BUY' ? 'O' : 'C'),
+    transactionType: 'ExchTrade', levelOfDetail: 'EXECUTION',
   }
 }
 
