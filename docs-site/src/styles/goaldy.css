@@ -1,0 +1,105 @@
+/* Goaldy's identity on Starlight: the tokens in site/tokens.css (loaded first) mapped onto
+   Starlight's variables, and the landing page's type. Logical properties only, so the Hebrew
+   pages mirror without a second stylesheet. Unlayered, so it wins over Starlight's layers in
+   both themes without repeating the values. */
+:root,
+:root[data-theme='light'],
+:root[data-theme='dark'],
+::backdrop {
+  --sl-color-accent-low: var(--indigo-l);
+  --sl-color-accent: var(--indigo);
+  --sl-color-accent-high: var(--indigo);
+  --sl-color-white: var(--t1);
+  --sl-color-gray-1: var(--t1);
+  --sl-color-gray-2: var(--t2);
+  --sl-color-gray-3: var(--t3);
+  --sl-color-gray-4: color-mix(in srgb, var(--t3) 60%, var(--border2));
+  --sl-color-gray-5: var(--border2);
+  --sl-color-gray-6: var(--border);
+  --sl-color-gray-7: var(--sunken);
+  --sl-color-black: var(--surface);
+
+  --sl-color-text: var(--t1);
+  --sl-color-text-accent: var(--indigo);
+  --sl-color-text-invert: var(--on-fill);
+  --sl-color-bg: var(--surface);
+  --sl-color-bg-nav: var(--surface);
+  --sl-color-bg-sidebar: var(--bg);
+  --sl-color-bg-inline-code: var(--indigo-fill);
+  --sl-color-bg-accent: var(--indigo);
+  --sl-color-hairline-light: var(--border);
+  --sl-color-hairline: var(--border);
+  --sl-color-hairline-shade: var(--border);
+
+  --sl-font: 'Plus Jakarta Sans Variable', 'Noto Sans Hebrew Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sl-text-body: 1.0625rem; /* 17px */
+  --sl-line-height: 1.55;
+  --sl-line-height-headings: 1.12;
+}
+/* Plus Jakarta Sans sets words close at text sizes; a little air keeps sidebar labels apart. */
+body { word-spacing: 0.05em; }
+[dir='rtl'] body { word-spacing: normal; }
+
+/* Headings: weight 800, tight tracking; none in Hebrew. */
+h1#_top,
+.sl-markdown-content :is(h1, h2, h3, h4) {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+h1#_top { color: var(--t1); }
+[dir='rtl'] :is(h1#_top, .sl-markdown-content :is(h1, h2, h3, h4)) { letter-spacing: 0; }
+.sl-markdown-content :is(h2, h3) { color: var(--t1); }
+
+/* Links: indigo, underlined only on hover; a visible ring for the keyboard. */
+.sl-markdown-content a { color: var(--indigo); text-decoration: none; }
+.sl-markdown-content a:hover { text-decoration: underline; }
+.sl-markdown-content a:hover code { text-decoration: underline; }
+:is(a, button, summary, input, [tabindex]):focus-visible {
+  outline: 3px solid var(--indigo);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* Radius 12 to 16px, as the landing's surfaces. */
+.sl-markdown-content :is(.starlight-aside, table, details) { border-radius: 12px; }
+.starlight-aside { border-inline-start-width: 4px; }
+.starlight-aside--note { background: var(--indigo-l); border-color: var(--indigo); }
+.starlight-aside--note .starlight-aside__title { color: var(--indigo); }
+.starlight-aside--caution { border-color: var(--warn); }
+.starlight-aside--caution .starlight-aside__title { color: var(--warn); }
+site-search button[data-open-modal] { border-radius: 12px; }
+
+/* Code, inline and in blocks, keeps left-to-right order inside Hebrew prose. */
+.sl-markdown-content :not(pre) > code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  border-radius: 6px;
+  padding: 0.1em 0.35em;
+}
+/* In Hebrew a code span broken across lines reorders its halves: keep it on one line. */
+main[dir='rtl'] .sl-markdown-content :not(pre) > code { white-space: nowrap; }
+.expressive-code, .expressive-code pre { direction: ltr; text-align: left; }
+bdi, .ltr { direction: ltr; unicode-bidi: isolate; }
+
+/* Tables as lists with rules, not boxes. */
+.sl-markdown-content table { border-collapse: collapse; }
+.sl-markdown-content :is(th, td) { border-inline: 0; border-color: var(--border); }
+
+/* 44px touch targets in the phone menu. */
+@media (max-width: 50rem) {
+  #starlight__sidebar a,
+  #starlight__sidebar summary { min-height: 44px; display: flex; align-items: center; }
+}
+
+/* The docs home: a list of sections with rules. */
+.sections-list { list-style: none; margin: 2rem 0 0; padding: 0; border-top: 1px solid var(--border); }
+.sl-markdown-content .sections-list li { margin: 0; padding: 0; border-bottom: 1px solid var(--border); }
+.sections-list a { display: grid; gap: 2px 24px; padding-block: 14px; min-height: 44px; color: var(--t2); text-decoration: none; }
+.sections-list a:hover { text-decoration: none; background: var(--hover); }
+.sections-list b { color: var(--indigo); font-weight: 700; }
+@media (min-width: 768px) { .sections-list a { grid-template-columns: 200px 1fr; padding-inline: 8px; } }
+.lead { color: var(--t2); font-size: clamp(1.0625rem, 1.7vw, 1.3rem); margin-top: 0; }
+.plain-links { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.sl-markdown-content .plain-links li { margin: 0; }
+.plain-links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }

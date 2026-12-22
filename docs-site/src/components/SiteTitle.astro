@@ -1,0 +1,39 @@
+---
+// The logo and "Goaldy" link to the landing page, as the landing's own header does; the docs
+// sections follow. Below 50rem only the brand shows: the menu holds the rest.
+import { logos } from 'virtual:starlight/user-images';
+import { words } from './nav';
+
+const { locale, id } = Astro.locals.starlightRoute;
+const w = words(locale);
+const path = locale ? id.replace(/^he\/?/, '') : id;
+const section = path.split('/')[0] ?? '';
+const known = new Set(w.header.map((l) => l.section));
+const current = known.has(section) ? section : '';
+---
+
+<a href={w.home} class="brand">
+  {logos.dark && <img alt="" src={logos.dark.src} width="28" height="28" />}
+  <span translate="no">Goaldy</span>
+</a>
+<nav class="sections" aria-label={w.navLabel}>
+  <ul>
+    {w.header.map((l) => (
+      <li><a href={l.href} aria-current={l.section === current ? 'page' : undefined}>{l.label}</a></li>
+    ))}
+  </ul>
+</nav>
+
+<style>
+  .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--t1); font-weight: 800; font-size: 19px; letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
+  :global([dir='rtl']) .brand { letter-spacing: 0; }
+  .brand img { width: 28px; height: 28px; }
+  .sections { display: none; }
+  @media (min-width: 50rem) {
+    .sections { display: block; margin-inline-start: 20px; }
+  }
+  .sections ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 2px; }
+  .sections a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 12px; border-radius: 10px; font-weight: 600; font-size: 15px; color: var(--t2); white-space: nowrap; text-decoration: none; }
+  .sections a:hover { background: var(--hover); color: var(--t1); }
+  .sections a[aria-current='page'] { color: var(--indigo); }
+</style>

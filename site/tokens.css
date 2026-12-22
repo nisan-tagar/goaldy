@@ -1,0 +1,35 @@
+/* Goaldy colour tokens: the app's palette (apps/web/lib/theme/palette.ts), shared by the landing
+   page and the docs site. Light by default; dark by prefers-color-scheme, or by the docs' theme
+   switch ([data-theme]), which wins over the system setting in both directions. */
+:root, :root[data-theme='light'] {
+  --indigo: #283593; --indigo-m: #3949AB; --indigo-l: #EEF2FF; --indigo-fill: rgba(40, 53, 147, 0.10);
+  --gold: #F9A825; --gold-ink: #8B5704;
+  --bg: #F4F7F6; --sunken: #F7F9F8; --surface: #FFFFFF; --hover: #F4F7F6;
+  --border: #E8ECEF; --border2: #D0D5DD; --grid: #EEF0F2;
+  --t1: #212121; --t2: #4A5568; --t3: #686E6D;
+  --on-fill: #FFFFFF;
+  --warn: #B45309;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 16px 40px rgba(16, 24, 40, 0.10);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --indigo: #8C9EFF; --indigo-m: #A3B1FF; --indigo-l: #252D52; --indigo-fill: rgba(140, 158, 255, 0.16);
+    --gold: #F2C14E; --gold-ink: #F5C451;
+    --bg: #0E1220; --sunken: #121729; --surface: #161B2E; --hover: #1E2440;
+    --border: #262D47; --border2: #353D5C; --grid: #222944;
+    --t1: #E6E8EF; --t2: #B3B9CB; --t3: #8D94AA;
+    --on-fill: #0E1220;
+    --warn: #F0A24B;
+    --shadow: 0 1px 2px rgba(4, 6, 14, 0.4), 0 16px 40px rgba(4, 6, 14, 0.5);
+  }
+}
+:root[data-theme='dark'] {
+  --indigo: #8C9EFF; --indigo-m: #A3B1FF; --indigo-l: #252D52; --indigo-fill: rgba(140, 158, 255, 0.16);
+  --gold: #F2C14E; --gold-ink: #F5C451;
+  --bg: #0E1220; --sunken: #121729; --surface: #161B2E; --hover: #1E2440;
+  --border: #262D47; --border2: #353D5C; --grid: #222944;
+  --t1: #E6E8EF; --t2: #B3B9CB; --t3: #8D94AA;
+  --on-fill: #0E1220;
+  --warn: #F0A24B;
+  --shadow: 0 1px 2px rgba(4, 6, 14, 0.4), 0 16px 40px rgba(4, 6, 14, 0.5);
+}
