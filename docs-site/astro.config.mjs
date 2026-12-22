@@ -1,19 +1,36 @@
 // The Goaldy documentation site: Astro Starlight, served at /goaldy/docs/ beside the landing page
 // (site/) and the plugin catalogue. pages.yml builds it into the same Pages artifact.
 import { defineConfig } from 'astro/config';
+import { createRequire } from 'node:module';
 import starlight from '@astrojs/starlight';
+import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi';
 
 const REPO = 'https://github.com/nisan-tagar/goaldy';
+const BASE = '/goaldy/docs';
+
+// The API reference is generated from the OpenAPI document @goaldy/sdk ships (an exact-pinned
+// devDependency), so it describes the Goaldy release with the same version.
+const OPENAPI = createRequire(import.meta.url).resolve('@goaldy/sdk/openapi.json');
+const referenceGroup = createOpenAPISidebarGroup();
 
 /** A sidebar group listing one folder, in each locale, ordered by the pages' sidebar.order. */
 const group = (label, he, directory) => ({ label, translations: { he }, items: [{ autogenerate: { directory } }] });
 
 export default defineConfig({
   site: 'https://nisan-tagar.github.io',
-  base: '/goaldy/docs',
+  base: BASE,
   trailingSlash: 'always',
   integrations: [
     starlight({
+      plugins: [
+        starlightOpenAPI([
+          {
+            base: 'api/reference',
+            schema: OPENAPI,
+            sidebar: { label: 'Reference', group: referenceGroup, operations: { badges: true } },
+          },
+        ]),
+      ],
       title: 'Goaldy',
       logo: { src: './src/assets/logo.png', alt: '' },
       favicon: '/favicon-32x32.png',
@@ -24,6 +41,7 @@ export default defineConfig({
         he: { label: 'עברית', lang: 'he', dir: 'rtl' },
       },
       social: [{ icon: 'github', label: 'GitHub', href: REPO }],
+      routeMiddleware: './src/routeData.ts',
       editLink: { baseUrl: `${REPO}/edit/main/docs-site/` },
       lastUpdated: false,
       credits: false,
@@ -36,6 +54,8 @@ export default defineConfig({
       components: {
         SiteTitle: './src/components/SiteTitle.astro',
         Footer: './src/components/Footer.astro',
+        Banner: './src/components/Banner.astro',
+        LanguageSelect: './src/components/LanguageSelect.astro',
       },
       expressiveCode: {
         themes: ['github-light', 'github-dark'],
@@ -53,7 +73,7 @@ export default defineConfig({
         group('Product', 'המוצר', 'product'),
         group('Plugins', 'תוספים', 'plugins'),
         group('Claude skills', 'מיומנויות Claude', 'skills'),
-        group('API', 'API', 'api'),
+        { label: 'API', items: [{ autogenerate: { directory: 'api' } }, referenceGroup] },
         { label: 'Roadmap', translations: { he: 'מפת דרכים' }, slug: 'roadmap' },
         group('Resources', 'משאבים', 'resources'),
       ],

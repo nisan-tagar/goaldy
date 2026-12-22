@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Commands on the docs home and the Getting started pages are copied from public files, never
-// retyped. Every line of every fenced block on those pages must be a whole line of one of the
-// page's `public:` sources (its front matter), compared trimmed, or a whole inline code span in
-// one: a substring is not enough, so `}` or a shortened command does not pass, so a command that changes in docs/quickstart.md or
-// docker-compose.yml fails the build until the page follows. Every `public:` source of every
-// page must exist.
+// Commands on every docs page are copied from public files, never retyped. Every line of every
+// fenced block must be a whole line of one of the page's `public:` sources (its front matter),
+// compared trimmed, or a whole inline code span in one. A substring is not enough, so `}` or a
+// shortened command does not pass, and a command that changes in docs/quickstart.md or
+// docker-compose.yml fails the build until the page follows. Every `public:` source of every page
+// must exist.
 //
 //   node scripts/check-commands.mjs
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -15,8 +15,8 @@ const SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(SITE, '..');
 const DOCS = join(SITE, 'src/content/docs');
 
-/** Pages whose commands are checked, relative to src/content/docs. */
-const CHECKED = /^(he\/)?(index\.mdx?|getting-started\/.+\.mdx?)$/;
+/** Pages whose commands are checked, relative to src/content/docs: all of them. */
+const CHECKED = /\.mdx?$/;
 
 /** The `sources` list of a page's front matter. */
 export function sourcesOf(markdown) {
