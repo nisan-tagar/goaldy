@@ -57,6 +57,8 @@ export interface Trade {
   tradePrice: Micros
   proceeds: Micros
   ibCommission: Micros
+  /** The currency of `ibCommission`; the trade's own currency when the report leaves it out. */
+  ibCommissionCurrency: string
   netCash: Micros
   currency: string
   fxRateToBase: Micros
@@ -253,7 +255,8 @@ function statementOf(st: Element): FlexStatement {
       transactionID: r.need('transactionID'), tradeID: r.text('tradeID'), ibExecID: r.text('ibExecID'),
       dateTime: r.dateTime('dateTime'), tradeDate: r.date('tradeDate'), buySell: r.need('buySell'),
       quantity: r.num('quantity'), tradePrice: r.num('tradePrice'), proceeds: r.num('proceeds'),
-      ibCommission: r.num('ibCommission'), netCash: r.num('netCash'), currency: r.need('currency'),
+      ibCommission: r.num('ibCommission'), ibCommissionCurrency: r.text('ibCommissionCurrency') || r.need('currency'),
+      netCash: r.num('netCash'), currency: r.need('currency'),
       fxRateToBase: r.num('fxRateToBase'), assetCategory: r.need('assetCategory'), conid: r.text('conid'),
       isin: r.text('isin'), symbol: r.need('symbol'), description: r.text('description'),
       notes: r.text('notes').split(';').map((n) => n.trim()).filter((n) => n !== ''),

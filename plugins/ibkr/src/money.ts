@@ -42,8 +42,13 @@ function round(value: bigint, scale: number, digits: number): bigint {
  * half away from zero: a foreign amount in the base currency. Never negative zero.
  */
 export function convert(amount: Micros, rate: Micros, currency: string): number {
+  return convertSum([[amount, rate]], currency)
+}
+
+/** The sum of each `amount × rate`, rounded once: a trade's proceeds and its commission together. */
+export function convertSum(terms: ReadonlyArray<readonly [amount: Micros, rate: Micros]>, currency: string): number {
   const digits = minorDigits(currency)
-  const minor = round(amount * rate, 12, digits)
+  const minor = round(terms.reduce((sum, [amount, rate]) => sum + amount * rate, 0n), 12, digits)
   return minor === 0n ? 0 : Number(text(minor, digits))
 }
 

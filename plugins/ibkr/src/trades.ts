@@ -1,0 +1,91 @@
+/**
+ * Trades and currency conversions of one account, as trade requests in the base currency. Pure.
+ *
+ * - Each execution (`P` partials included) is its own trade under its `transactionID`.
+ * - A dividend reinvestment (`R`) is an ordinary buy; its dividend is logged as a dividend.
+ * - The commission is the request's `fees` (the trade route has no amount for a buy or sell: it
+ *   moves price × shares, plus the fees on a buy and less them on a sale).
+ * - Price and fees are in the base currency: the trade currency's values times `fxRateToBase`,
+ *   each rounded once.
+ * - A conversion (`CASH`) is one `fx` row: the base currency's leg, signed, commission included.
+ *   A conversion between two other currencies has no such leg and is left out with a warning.
+ */
+import type { TradeRequest } from '@goaldy/sdk'
+import { baseCurrencyOf } from './accounts.ts'
+import { planned, type PlannedTrade } from './fingerprint.ts'
+import { convert, convertSum, quantity } from './money.ts'
+import type { FlexStatement, Micros, Trade } from './report.ts'
+import { leftOut, securityKind } from './securities.ts'
+
+const ONE: Micros = 1_000_000n
+
+export interface PlannedTrades {
+  trades: PlannedTrade[]
+  warnings: string[]
+}
+
+const abs = (v: Micros): Micros => (v < 0n ? -v : v)
+const side = (t: Trade): 'buy' | 'sell' | null => (t.buySell === 'BUY' ? 'buy' : t.buySell === 'SELL' ? 'sell' : null)
+
+/** The commission's rate to the base currency, or null when it is in a currency the row gives no rate for. */
+function commissionRate(t: Trade, base: string): Micros | null {
+  if (t.ibCommissionCurrency === base) return ONE
+  if (t.ibCommissionCurrency === t.currency) return t.fxRateToBase
+  return null
+}
+
+export function tradesFor(statement: FlexStatement, from: string): PlannedTrades {
+  const base = baseCurrencyOf(statement)
+  const trades: PlannedTrade[] = []
+  const warnings: string[] = []
+
+  for (const t of statement.trades) {
+    if (t.tradeDate < from) continue
+    const kind = side(t)
+    const what = `${t.symbol} trade ${t.transactionID} on ${t.tradeDate}`
+    if (kind === null) { warnings.push(`${what} is marked "${t.buySell}": left out.`); continue }
+    if (t.quantity === 0n) continue
+    const rate = commissionRate(t, base)
+    if (rate === null) { warnings.push(`${what} has its commission in ${t.ibCommissionCurrency}: left out.`); continue }
+    const commission: readonly [Micros, Micros] = [t.ibCommission, rate]
+
+    if (t.assetCategory === 'CASH') {
+      const [first, second] = t.symbol.split('.')
+      const shares = kind === 'buy' ? abs(t.quantity) : -abs(t.quantity)
+      // The base currency's leg: the proceeds when it is the quoted currency, the quantity when it is the bought or sold one.
+      const leg: readonly [Micros, Micros] | null = second === base && t.currency === base ? [t.proceeds, ONE]
+        : first === base ? [shares, ONE]
+        : null
+      if (leg === null) { warnings.push(`${what} converts between two currencies other than ${base}: left out.`); continue }
+      const amount = convertSum([leg, commission], base)
+      if (amount === 0) continue
+      trades.push(planned({
+        kind: 'fx', date: t.tradeDate, externalId: t.transactionID, amount,
+        note: `${kind === 'buy' ? 'Buy' : 'Sell'} ${quantity(abs(t.quantity))} ${t.symbol} at ${quantity(t.tradePrice)}`,
+      }))
+      continue
+    }
+
+    const securityKindOf = securityKind(t.assetCategory, '')
+    if (securityKindOf === null) { warnings.push(leftOut(t.symbol, t.assetCategory)); continue }
+    // The ETF mark is on the position, not the trade: a trade's security takes it from the statement's position when there is one.
+    const held = statement.positions.find((p) => p.conid !== '' && p.conid === t.conid)
+    const fees = -t.ibCommission
+    if (fees < 0n) warnings.push(`${what} has a commission rebate of ${quantity(-fees)} ${t.ibCommissionCurrency}: not logged.`)
+    const request: TradeRequest & { externalId: string } = {
+      kind, date: t.tradeDate, externalId: t.transactionID,
+      symbol: t.symbol,
+      ...(t.isin ? { isin: t.isin } : {}),
+      ...(t.conid ? { securityExternalId: t.conid } : {}),
+      ...(t.description ? { name: t.description } : {}),
+      currency: t.currency,
+      securityKind: held ? securityKind(held.assetCategory, held.subCategory) ?? securityKindOf : securityKindOf,
+      quantity: quantity(abs(t.quantity)),
+      price: convert(t.tradePrice, t.fxRateToBase, base),
+      fees: fees > 0n ? convertSum([[fees, rate]], base) : 0,
+      ...(t.notes.includes('R') ? { note: 'Dividend reinvestment' } : {}),
+    }
+    trades.push(planned(request))
+  }
+  return { trades, warnings }
+}
