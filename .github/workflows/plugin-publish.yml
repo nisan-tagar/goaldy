@@ -188,3 +188,6 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/pages.yml
+    # Only the denylist, for the privacy scan of the built site; no other secret reaches it.
+    secrets:
+      PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}

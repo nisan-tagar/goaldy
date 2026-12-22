@@ -1,0 +1,59 @@
+name: Docs site
+
+# Builds and checks the docs site (docs-site/) on every pull request that touches it, the public
+# guides it copies (docs/) or the landing page it links to, so a broken build is caught before
+# merge and never stops pages.yml's deploy. The same checks as the deploy, without the plugin
+# catalogue: the site's internal links, the commands on the Getting started pages against their
+# public sources, and the privacy scan of the built output. The built docs are uploaded as a
+# workflow artifact for seven days; nothing is posted and nothing is deployed.
+on:
+  pull_request:
+    paths: ['docs-site/**', 'docs/**', 'site/**', '.github/workflows/docs-site.yml', 'scripts/privacy-scan*.mts']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Install
+        working-directory: docs-site
+        run: npm ci --ignore-scripts
+      - name: Test the docs scripts
+        run: node --test docs-site/scripts/*.test.mjs
+      - name: Build
+        working-directory: docs-site
+        run: npm run build
+      - name: Assemble with the landing page and check
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp -R site/. "$out/"
+          cp -R docs-site/dist "$out/docs"
+          node docs-site/scripts/check-links.mjs "$out"
+          node docs-site/scripts/check-commands.mjs
+      - name: Write the denylist
+        env:
+          LIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: |
+          if [ -z "$LIST" ]; then
+            echo "::warning::PRIVACY_DENYLIST is not set; the scan of the built site has nothing to look for."
+          fi
+          printf '%s\n' "$LIST" > "$RUNNER_TEMP/privacy-denylist.txt"
+      - name: Privacy scan of the built site
+        env:
+          GOALDY_PRIVACY_DENYLIST: ${{ runner.temp }}/privacy-denylist.txt
+        run: npx --yes tsx@4.19.2 scripts/privacy-scan.mts --dir "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: docs-site
+          path: docs-site/dist
+          retention-days: 7
