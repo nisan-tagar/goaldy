@@ -1,0 +1,8 @@
+{
+  "description": "פוזיציות, מזומן, עסקאות, דיבידנדים והעברות מ-Interactive Brokers, דרך Flex Query.",
+  "settings": {
+    "token": { "label": "טוקן Flex Web Service" },
+    "queryId": { "label": "מזהה Flex Query" },
+    "tokenExpires": { "label": "תוקף הטוקן עד" }
+  }
+}

@@ -154,7 +154,7 @@ Each task is test first, then code, then a commit.
 - [x] **10. Corrections.** `src/corrections.ts`: `planCorrections(prev, now, window)` returns what to write, what to remove, warnings and the next saved state.
 - [x] **11. Value history.** `src/history.ts`: `monthEnds(days, from)`: one point per month, the last day present, never before `from`, never the statement's own date.
 - [x] **12. `sync`.** Each later sync: per linked account the statement, then trades, dividends and conversions through the corrections, then transfers. The first sync backfills from `historyFrom`. Run twice, it writes nothing new. `ctx.progress` names the step; every `fetch` gets `ctx.signal`.
-- [ ] **13. The setup guide and the words.** `README.md` as numbered steps: create the Activity Flex Query with every account to sync, XML, last 30 calendar days, dates `yyyyMMdd`, currency rates off; in Cash Transactions tick Dividends, Payment in Lieu, Withholding Tax and Deposits & Withdrawals; create the token and note its expiry; add the connection. Every label, warning and error has a key in `en` and `he`: one short line each.
+- [x] **13. The setup guide and the words.** `README.md` as numbered steps: create the Activity Flex Query with every account to sync, XML, last 30 calendar days, dates `yyyyMMdd`, currency rates off; in Cash Transactions tick Dividends, Payment in Lieu, Withholding Tax and Deposits & Withdrawals; create the token and note its expiry; add the connection. Every label, warning and error has a key in `en` and `he`: one short line each.
 - [ ] **14. Against real accounts.** The maintainer installs the plugin from a folder on a copy of a real ledger, links the accounts, and compares each account's total, cash and position count with the broker's own statement; a second sync writes nothing new. Then it is released: the first plugin in the catalogue, which proves the listing end to end.
 
 ## Open questions
@@ -166,6 +166,67 @@ Each task is test first, then code, then a commit.
 - The withholding-tax grouping key, until a real tax row is seen.
 - The Flex error codes other than 1015 and 1019 in `src/flex.ts` come from the documentation as recalled, not a probe or the live page (the page refused an automated fetch): confirm 1012 (expired token), 1018 (pacing) and the "try again shortly" codes before the release.
 - The value of `ibCommissionCurrency` on a real conversion (the attribute is confirmed present; the fixture assumes the base). Check on the maintainer's report in task 14.
+
+## Setup help, for SDK 13.1
+
+SDK 13.0's locale schema is strict (`LocaleSchema` in the SDK's `build.ts`: `description` and each
+setting's `label` and `options` only), so `setup.steps` and a setting's `help` fail the build there.
+These are the texts to move into `locales/en.json` and `locales/he.json` once the SDK reads them: at
+most 8 steps of at most 200 characters, and one help line of at most 200 characters per setting.
+Warnings and errors have no locale keys in 13.0 either; they stay English in the code.
+
+```json
+{
+  "en": {
+    "setup": {
+      "steps": [
+        "In the Client Portal, open Performance & Reports, then Flex Queries, and create an Activity Flex Query.",
+        "Tick the sections and fields this plugin's README lists: Account Information, NAV in Base, Cash Report, Open Positions (Summary), Trades (Executions), Cash Transactions.",
+        "Choose every account to sync, format XML, period Last 30 Calendar Days, date yyyyMMdd, time HHmmss, separator ; (semicolon). Save and note the Query ID.",
+        "Open Flex Web Service Configuration, turn the service on, generate a token and note when it expires.",
+        "Paste the token and the Query ID here, and set the date the token expires.",
+        "Link each account to a Goaldy account in the broker's base currency, pick its History from and what to sync.",
+        "Sync. A long history may take more than one sync; each later sync fetches the last 30 days."
+      ]
+    },
+    "settings": {
+      "token": {
+        "help": "From Flex Web Service Configuration in the Client Portal. It can only fetch reports: it cannot trade or move money."
+      },
+      "queryId": {
+        "help": "The number the Flex Queries list shows next to your Activity Flex Query."
+      },
+      "tokenExpires": {
+        "help": "The date the token stops working, as the portal showed it. Goaldy reminds you before then."
+      }
+    }
+  },
+  "he": {
+    "setup": {
+      "steps": [
+        "בפורטל הלקוח, פתחו Performance & Reports ואז Flex Queries, וצרו Activity Flex Query.",
+        "סמנו את הסעיפים והשדות שב-README של התוסף: Account Information, NAV in Base, Cash Report, Open Positions (Summary), Trades (Executions), Cash Transactions.",
+        "בחרו את כל החשבונות לסנכרון, פורמט XML, תקופה Last 30 Calendar Days, תאריך yyyyMMdd, שעה HHmmss, מפריד ; (נקודה-פסיק). שמרו ורשמו את ה-Query ID.",
+        "פתחו Flex Web Service Configuration, הפעילו את השירות, צרו טוקן ורשמו את תאריך התפוגה שלו.",
+        "הדביקו כאן את הטוקן ואת ה-Query ID, וקבעו את תאריך תפוגת הטוקן.",
+        "קשרו כל חשבון לחשבון Goaldy במטבע הבסיס של הברוקר, ובחרו History from ומה לסנכרן.",
+        "סנכרנו. היסטוריה ארוכה עשויה לדרוש יותר מסנכרון אחד; כל סנכרון אחריו מביא את 30 הימים האחרונים."
+      ]
+    },
+    "settings": {
+      "token": {
+        "help": "מ-Flex Web Service Configuration בפורטל הלקוח. הוא יכול רק להביא דוחות: לא לסחור ולא להעביר כסף."
+      },
+      "queryId": {
+        "help": "המספר שרשימת ה-Flex Queries מציגה ליד ה-Activity Flex Query שלכם."
+      },
+      "tokenExpires": {
+        "help": "התאריך שבו הטוקן מפסיק לעבוד, כפי שהפורטל הציג. Goaldy יזכיר לכם לפני כן."
+      }
+    }
+  }
+}
+```
 
 ## Found in Goaldy
 
@@ -182,3 +243,4 @@ For the app's maintainers; the plugin works around each.
 - 2026-12-22: tasks 5-9. `check`/`discover` (`provider.ts`, `accounts.ts`), `statementFor`, `tradesFor`, `dividendsFor`, `transfersFor`, with `money.ts` (one rounding of an amount times a rate), `securities.ts` and `fingerprint.ts`; `report.ts` gained `ibCommissionCurrency`; `buildReport` takes `extraCashTransactions`. The commission question is settled (Decisions). 71 tests. `sync` is still the stub that fails as `plugin-error`; the bundle now holds the parser and the fetcher, and the plugin check passes with no warning.
 - 2026-12-22: review fixes for tasks 2-9 (exact to 10^-18; quantities and prices unrounded to the request; `flexDate` time and separator checks; trimmed attributes; trades read `subCategory` and `openCloseIndicator`; economic-only fingerprints; dividend grouping and tax wording; rounding-to-nothing warnings), the report structure confirmed, then tasks 10-12: `planCorrections`, `monthEnds`, `sync`, and the pacer. `main.js` is now the real plugin; 124 tests; the plugin check passes with no warning. Found in the app: Goaldy refuses a quantity with more than six decimals and stores a price in minor units (a sub-cent price is lost there, not here).
 - 2026-12-22: fix round after the review of tasks 10-12: safe removals (`goneIsSafe`), `levelOfDetail`, dividend ids from `actionID`, the 404-then-unchanged rule, row-level refusals, state carried forward and capped, the job failing when every account fails, and a backfill that resumes span by span within a 20-minute budget (`maxJobMinutes` 30). The reviewer's two probes are tests.
+- 2026-12-22: task 13. `README.md` is the setup guide (steps, the sections and fields to tick, what it syncs and leaves out, troubleshooting), `CHANGELOG.md` has 0.1.0, `locales/he.json` joins `en.json`. The setup steps and setting help wait for SDK 13.1 under "Setup help": 13.0's build refuses any other locale key. The Flex Query editor's labels in the README are from the documentation and the real report's attribute names, not checked against the portal.
