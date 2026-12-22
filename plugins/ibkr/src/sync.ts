@@ -9,7 +9,7 @@
  *    then the account's next span start is remembered. Past the time budget, or when a span cannot
  *    be fetched (rate limit, service down, network), the rest waits for the next sync (the job's
  *    state is saved only with its result, never at its deadline). A sign-in refusal fails the job.
- * 3. The query's own period again, for every account: trades, dividends and conversions through
+ * 3. The query's own period again, for every account (one whose backfill stalled on a span too): trades, dividends and conversions through
  *    the corrections (when the trades option is on and the currencies match), deposits and
  *    withdrawals, month-end values (when on and the currencies match).
  *
@@ -185,6 +185,8 @@ interface Run {
 /** Records a failure as the account's error; an abort (the deadline) still ends the job. */
 function failed(ctx: SyncContext, run: Run, e: unknown): void {
   if (ctx.signal.aborted) throw e
+  // A write failing after a stall is the account's failure: its saved state stays as it was.
+  run.stalled = false
   if (isApiError(e)) { run.error = 'plugin-error'; run.warnings.push(refusal(e)); return }
   if (e instanceof PluginError) { run.error = e.kind; run.warnings.push(e.message); return }
   run.error = 'plugin-error'
@@ -417,9 +419,9 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
     }
   }
 
-  // The query's own period, for every account.
+  // The query's own period, for every account: a stalled backfill never holds back the recent data.
   for (const run of runs) {
-    if (run.error !== undefined || run.caughtUp) continue
+    if ((run.error !== undefined && !run.stalled) || run.caughtUp) continue
     const st = current.statements.find((s) => s.accountId === run.link.externalId)!
     try {
       ctx.progress(`${run.link.externalId}: trades, dividends, cash movements and month ends`)
@@ -438,8 +440,8 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   // Accounts this job was not handed keep their state as it was.
   const next: SavedSync = { v: 2, accounts: { ...saved.accounts } }
   for (const run of kept) {
-    // Synced through the current report's last day, unless a span stopped short of it.
-    if (!run.stalled) run.state.t = currentTo(current, run)
+    // Synced through the current report's last day; never past a gap still to fetch (`n`).
+    if (run.state.n === undefined) run.state.t = currentTo(current, run)
     next.accounts[run.link.externalId] = run.state
   }
   const dropped = fitState(next)

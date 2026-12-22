@@ -466,3 +466,40 @@ test('backfillFrom: a gap after the last day synced through starts at the day af
   assert.equal(backfillFrom({ h: '2025-01-01', t: '2026-08-31', n: '2026-10-01', w: {} }, l, '2026-11-01'), '2026-10-01')
   assert.equal(backfillFrom({ h: '2025-01-01', t: '2024-06-30', w: {} }, l, '2026-11-01'), '2025-01-01', 'never before History from')
 })
+
+test('a span that keeps failing never stops the recent data: each sync writes the current period, and the gap fills once the span answers', async () => {
+  let broken = true
+  const s = service((r) => (broken && r?.fd === '20241202' ? 'not a report' : history(r)))
+  const ctx = context([link('U0000001', 'acc-1', '2024-06-01')])
+  let out = await s.provider.sync(ctx)
+  assert.equal(of(out, 'U0000001').counts.trades, 3, 'the current period is written in the stalled job')
+  assert.equal(ctx.goaldy.statements.length, 1)
+  assert.equal(ctx.goaldy.valuations.length, 1)
+  assert.equal(ctx.goaldy.transactions.length, 2)
+  for (let i = 0; i < 2; i++) {
+    out = await s.provider.sync(again(ctx, out))
+    assert.equal(of(out, 'U0000001').error, 'provider-down')
+    assert.ok(of(out, 'U0000001').warnings.some((w) => /report from 2024-12-02 to 2025-12-01 could not be fetched/.test(w)))
+    assert.ok(of(out, 'U0000001').counts.unchanged! > 0, 'the current period is sent again, answered unchanged')
+    assert.equal(stateOf(out).accounts.U0000001!.n, '2024-12-02')
+    assert.equal(stateOf(out).accounts.U0000001!.t, undefined, 'never synced through past an unfetched gap')
+  }
+  assert.equal(new Set(posts(ctx)).size, posts(ctx).length, 'nothing sent twice')
+  broken = false
+  const asked = s.requests().length
+  out = await s.provider.sync(again(ctx, out))
+  assert.deepEqual(s.requests().slice(asked), ['period', '20241202-20251201', '20251202-20261201'])
+  assert.equal(of(out, 'U0000001').error, undefined)
+  assert.deepEqual([stateOf(out).accounts.U0000001!.n, stateOf(out).accounts.U0000001!.t], [undefined, '2026-12-01'])
+  assert.equal(new Set(posts(ctx)).size, posts(ctx).length)
+  assert.deepEqual([ctx.goaldy.transactions.length, ctx.goaldy.valuations.length], [2, 1])
+})
+
+test('a gap whose span fails keeps the day synced through where it was', async () => {
+  const s = service((r) => (r !== null ? 'not a report' : SAME(r)))
+  const ctx = context([LINKS[0]!], { state: { v: 2, accounts: { U0000001: { h: '2026-08-01', t: '2026-09-01', w: {} } } } })
+  const out = await s.provider.sync({ ...ctx, accounts: [link('U0000001', 'acc-1', '2026-08-01')] })
+  assert.equal(of(out, 'U0000001').error, 'provider-down')
+  assert.equal(of(out, 'U0000001').counts.trades, 3)
+  assert.deepEqual([stateOf(out).accounts.U0000001!.t, stateOf(out).accounts.U0000001!.n], ['2026-09-01', '2026-09-02'])
+})
