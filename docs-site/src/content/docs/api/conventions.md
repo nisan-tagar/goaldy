@@ -45,6 +45,8 @@ A date is a real `YYYY-MM-DD`. `2026-02-30`, `yesterday` and `2026-1-5` answer 4
 - **An array**, or `{ items, options }`: a batch from a source of record. A replay creates nothing. The answer says what was `created` and `skipped`, and gives the id each item matched.
 - **One object**: one row a person entered. When the same row is already on the ledger it answers 409 with `reason: "already-on-ledger"` and the id it found; send `keepDuplicate: true` to store a real second charge.
 
+What counts as "the same row", and what a re-import or a re-sync does, is on [How Goaldy tells rows apart](/goaldy/docs/product/how-goaldy-tells-rows-apart/).
+
 :::note[The ingest never deletes]
 A batch that holds fewer copies of a row than the ledger does is treated as incomplete, not as a correction. Delete a row with `DELETE /api/transactions/:id`.
 :::
