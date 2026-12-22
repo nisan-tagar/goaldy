@@ -4,7 +4,7 @@ import { GoaldyApiError, type GoaldyClient, type JobAccount, type PluginPermissi
 import { PluginError, type SyncOutcome } from '@goaldy/sdk/plugin'
 import { fakeGoaldy, testContext, type TestContext } from '@goaldy/sdk/testing'
 import { makeProvider } from '../src/provider.ts'
-import { fitState, spans, type SavedSync } from '../src/sync.ts'
+import { backfillFrom, fitState, spans, type SavedSync } from '../src/sync.ts'
 import { buildReport } from './fixtures/build-report.ts'
 
 const TOKEN = '123456789012345678901234'
@@ -44,7 +44,8 @@ function service(build: Build = SAME, budgetMs?: number) {
   const wait = async (ms: number) => { clock += ms }
   const provider = (budget = budgetMs) => makeProvider({ fetch, wait, now: () => clock, ...(budget !== undefined ? { budgetMs: budget } : {}) })
   const requests = () => urls.filter((u) => u.pathname.endsWith('/SendRequest')).map((u) => (u.searchParams.get('fd') ? `${u.searchParams.get('fd')}-${u.searchParams.get('td')}` : 'period'))
-  return { provider: provider(), withBudget: provider, urls, signals, at, requests }
+  const setClock = (ms: number) => { clock = ms }
+  return { provider: provider(), withBudget: provider, urls, signals, at, requests, setClock }
 }
 
 function context(accounts = LINKS, more: { state?: Record<string, unknown> | null; permissions?: PluginPermission[]; currency?: string } = {}): TestContext {
@@ -82,7 +83,8 @@ test('a first sync writes each linked account: statement, trades, dividends, con
   assert.deepEqual(writes(ctx).filter((w) => w.includes('acc-1')).map((w) => w.split('/')[3]), ['positions', 'trades', 'trades', 'trades', 'trades', 'trades', 'trades', 'valuations'])
   assert.ok(ctx.progressed.some((p) => /U0000001: 2026-11-01 to 2026-12-01/.test(p.message)))
   assert.ok(ctx.progressed.some((p) => /Fetching the report from 2026-11-01 to 2026-12-01/.test(p.message)))
-  assert.deepEqual(Object.keys(stateOf(out).accounts.U0000001!), ['h', 'w'], 'the backfill is done: no next span')
+  assert.deepEqual(Object.keys(stateOf(out).accounts.U0000001!).sort(), ['h', 't', 'w'], 'the backfill is done: no next span')
+  assert.equal(stateOf(out).accounts.U0000001!.t, '2026-12-01', 'synced through the report\'s last day')
 })
 
 test('the first sync asks the query\'s period, then History from to yesterday; every fetch carries ctx.signal', async () => {
@@ -353,4 +355,114 @@ test('spans cut from the end: only the oldest may be short', () => {
   assert.deepEqual(spans('2026-11-01', '2026-12-01'), [{ from: '2026-11-01', to: '2026-12-01' }])
   assert.deepEqual(spans('2025-12-01', '2026-12-01'), [{ from: '2025-12-01', to: '2025-12-01' }, { from: '2025-12-02', to: '2026-12-01' }])
   assert.deepEqual(spans('2026-12-02', '2026-12-01'), [])
+})
+
+const posts = (ctx: TestContext) => ctx.goaldy.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/trades')).map((c) => (c.body as { externalId: string }).externalId)
+const day = (iso: string) => Date.parse(`${iso}T09:00:00Z`)
+const flex = (iso: string) => iso.replaceAll('-', '')
+
+test('a trade the broker no longer shows is taken back, and "taken back" is said only once the delete succeeded', async () => {
+  let build = SAME
+  const s = service((r) => build(r))
+  const ctx = context([LINKS[0]!])
+  const first = await s.provider.sync(ctx)
+  build = () => SAME(null).split('\n').filter((l) => !l.includes('transactionID="9000000103"')).join('\n')
+  const refused = intercept(again(ctx, first), {
+    deleteTrade: async () => { throw new GoaldyApiError(404, { error: 'No such trade' }, 'DELETE /trades') },
+  })
+  const kept = await s.provider.sync(refused)
+  assert.ok(!of(kept, 'U0000001').warnings.some((w) => /taken back/.test(w)))
+  assert.equal(of(kept, 'U0000001').counts.removed, undefined)
+  const out = await s.provider.sync(again(ctx, first))
+  assert.equal(of(out, 'U0000001').counts.removed, 1)
+  assert.ok(of(out, 'U0000001').warnings.includes('Trade of GLBX on 2026-11-20 (9000000103) is no longer in the broker\'s report: taken back.'))
+  assert.equal(ctx.goaldy.trades.find((t) => t.trade.externalId === '9000000103'), undefined)
+})
+
+/** The query's own period: the 30 days to yesterday of the clock. Rows only in a report holding November 2026. */
+function rolling(clock: () => number): Build {
+  return (r) => {
+    const to = new Date(clock() - 86_400_000).toISOString().slice(0, 10)
+    const period = r === null ? { from: flex(new Date(clock() - 30 * 86_400_000).toISOString().slice(0, 10)), to: flex(to) } : { from: r.fd, to: r.td }
+    const holds = period.from <= '20261101' && period.to >= '20261130'
+    return holds ? buildReport({ period }) : buildReport({ period, empty: ['Trades', 'CashTransactions', 'EquitySummaryInBase', 'OpenPositions'] })
+  }
+}
+
+test('unlinked for three months then linked again with the same History from: the gap is fetched, nothing written twice', async () => {
+  let now = day('2026-09-02')
+  const s = service(rolling(() => now))
+  s.setClock(now)
+  const links = [link('U0000001', 'acc-1', '2026-08-01'), link('U0000002', 'acc-2', '2026-08-01')]
+  const ctx = context(links)
+  const first = await s.provider.sync(ctx)
+  assert.equal(stateOf(first).accounts.U0000001!.t, '2026-09-01')
+  now = day('2026-10-02'); s.setClock(now)
+  const alone = await s.provider.sync({ ...again(ctx, first), accounts: [links[1]!] })
+  assert.equal(stateOf(alone).accounts.U0000001!.t, '2026-09-01', 'the unlinked account\'s state is carried forward')
+  now = day('2026-12-02'); s.setClock(now)
+  const asked = s.requests().length
+  const back = await s.provider.sync({ ...again(ctx, alone), accounts: links })
+  assert.deepEqual(s.requests().slice(asked), ['period', '20260902-20261201'])
+  assert.equal(of(back, 'U0000001').counts.trades, 3)
+  assert.equal(of(back, 'U0000002').counts.trades, 1)
+  assert.deepEqual([stateOf(back).accounts.U0000001!.t, stateOf(back).accounts.U0000001!.n], ['2026-12-01', undefined])
+  const posted = posts(ctx)
+  assert.ok(posted.length > 0)
+  assert.equal(new Set(posted).size, posted.length, 'no trade sent twice')
+})
+
+test('a job failing for 40 days then recovering fetches the gap', async () => {
+  let now = day('2026-10-22')
+  let down = false
+  const build = rolling(() => now)
+  const s = service((r) => (down ? 'not a report' : build(r)))
+  s.setClock(now)
+  const ctx = context([link('U0000001', 'acc-1', '2026-09-01')])
+  const first = await s.provider.sync(ctx)
+  assert.equal(stateOf(first).accounts.U0000001!.t, '2026-10-21')
+  down = true
+  now = day('2026-11-15'); s.setClock(now)
+  await assert.rejects(s.provider.sync(again(ctx, first)), (e) => e instanceof PluginError && e.kind === 'provider-down')
+  down = false
+  now = day('2026-12-02'); s.setClock(now)
+  const asked = s.requests().length
+  const out = await s.provider.sync(again(ctx, first))
+  assert.deepEqual(s.requests().slice(asked), ['period', '20261022-20261201'])
+  assert.equal(of(out, 'U0000001').counts.trades, 3)
+  assert.equal(new Set(posts(ctx)).size, posts(ctx).length)
+})
+
+test('a span\'s fetch failing keeps the spans written, ends partial naming the span, and the next sync resumes there', async () => {
+  let broken = true
+  const s = service((r) => (broken && r?.fd === '20241202' ? 'not a report' : history(r)))
+  const ctx = context([link('U0000001', 'acc-1', '2024-06-01')])
+  const first = await s.provider.sync(ctx)
+  assert.deepEqual(s.requests(), ['period', '20240601-20241201', '20241202-20251201'])
+  assert.equal(of(first, 'U0000001').error, 'provider-down')
+  assert.ok(of(first, 'U0000001').warnings.some((w) => /report from 2024-12-02 to 2025-12-01 could not be fetched/.test(w)))
+  assert.equal(stateOf(first).accounts.U0000001!.n, '2024-12-02')
+  assert.match(first.message!, /synced up to 2024-12-01; the next sync goes on from 2024-12-02/)
+  broken = false
+  const second = await s.provider.sync(again(ctx, first))
+  assert.deepEqual(s.requests().slice(3), ['period', '20241202-20251201', '20251202-20261201'])
+  assert.equal(of(second, 'U0000001').error, undefined)
+  assert.equal(stateOf(second).accounts.U0000001!.n, undefined)
+  assert.equal(new Set(posts(ctx)).size, posts(ctx).length)
+})
+
+test('a sign-in error on a span still fails the job', async () => {
+  const s = service((r) => (r?.fd === '20241202'
+    ? answer('Fail', '<ErrorCode>1015</ErrorCode>\n<ErrorMessage>Token is invalid.</ErrorMessage>')
+    : history(r)))
+  const ctx = context([link('U0000001', 'acc-1', '2024-06-01')])
+  await assert.rejects(s.provider.sync(ctx), (e) => e instanceof PluginError && e.kind === 'sign-in')
+})
+
+test('backfillFrom: a gap after the last day synced through starts at the day after; a paused backfill goes on from its next span', () => {
+  const l = link('U0000001', 'acc-1', '2025-01-01')
+  assert.equal(backfillFrom({ h: '2025-01-01', t: '2026-08-31', w: {} }, l, '2026-11-01'), '2026-09-01')
+  assert.equal(backfillFrom({ h: '2025-01-01', t: '2026-10-31', w: {} }, l, '2026-11-01'), null, 'no gap: the day after is the report\'s first')
+  assert.equal(backfillFrom({ h: '2025-01-01', t: '2026-08-31', n: '2026-10-01', w: {} }, l, '2026-11-01'), '2026-10-01')
+  assert.equal(backfillFrom({ h: '2025-01-01', t: '2024-06-30', w: {} }, l, '2026-11-01'), '2025-01-01', 'never before History from')
 })

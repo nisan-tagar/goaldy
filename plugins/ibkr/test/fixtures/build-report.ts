@@ -100,14 +100,17 @@ function trade(account: string, s: keyof typeof security | 'EURUSD', t: Attrs): 
   }
 }
 
+/** `levelOfDetail: 'none'` leaves the attribute out, as an older report does. */
 function cashTx(account: string, c: Attrs): Attrs {
-  return {
+  const row: Attrs = {
     accountId: account, currency: c.currency ?? BASE, fxRateToBase: c.fxRateToBase ?? '1',
     assetCategory: c.assetCategory ?? '', symbol: c.symbol ?? '', description: c.description!,
     conid: c.conid ?? '', isin: c.isin ?? '', dateTime: c.dateTime!, settleDate: c.dateTime!.slice(0, 8),
     reportDate: c.dateTime!.slice(0, 8), amount: c.amount!, type: c.type!,
-    transactionID: c.transactionID!, actionID: c.actionID ?? '', levelOfDetail: 'DETAIL',
+    transactionID: c.transactionID!, actionID: c.actionID ?? '', levelOfDetail: c.levelOfDetail ?? 'DETAIL',
   }
+  if (row.levelOfDetail === 'none') delete row.levelOfDetail
+  return row
 }
 
 const A1 = 'U0000001'

@@ -3,10 +3,12 @@
  *
  * 1. The report with the query's own period. Each linked account's statement is written from it
  *    first: its answer gives the Goaldy account's currency.
- * 2. For each account still backfilling (never synced from its History from, or paused part way),
- *    one span of at most 365 days at a time, oldest first: fetched, then written, then the
- *    account's next span start is remembered. Past the time budget, the rest waits for the next
- *    sync (the job's state is saved only with its result, never at its deadline).
+ * 2. For each account still backfilling (never synced from its History from, paused part way, or
+ *    last synced through a day before the current report's first: a pause, a relink, a run of
+ *    failed jobs), one span of at most 365 days at a time, oldest first: fetched, then written,
+ *    then the account's next span start is remembered. Past the time budget, or when a span cannot
+ *    be fetched (rate limit, service down, network), the rest waits for the next sync (the job's
+ *    state is saved only with its result, never at its deadline). A sign-in refusal fails the job.
  * 3. The query's own period again, for every account: trades, dividends and conversions through
  *    the corrections (when the trades option is on and the currencies match), deposits and
  *    withdrawals, month-end values (when on and the currencies match).
@@ -18,7 +20,7 @@
 import { JOB_STATE_MAX_BYTES, type AccountOutcome, type FeedValuation, type JobAccount, type JobError, type ProviderAccount, type StatementResult } from '@goaldy/sdk'
 import { PluginError, type SyncContext, type SyncOutcome } from '@goaldy/sdk/plugin'
 import { accountsOf, baseCurrencyOf } from './accounts.ts'
-import { addDays, planCorrections, type RowKind, type Written } from './corrections.ts'
+import { addDays, planCorrections, rowText, type Entry, type Written } from './corrections.ts'
 import { dividendsFor } from './dividends.ts'
 import type { PlannedTrade } from './fingerprint.ts'
 import { monthEnds } from './history.ts'
@@ -33,7 +35,9 @@ export interface AccountState {
   h: string
   /** The next span's first day while a backfill is paused part way; absent once done. */
   n?: string | undefined
-  /** What was written: id to [date, fingerprint, kind]. */
+  /** The last day synced through: a later report starting after the day after it leaves a gap. */
+  t?: string | undefined
+  /** What was written: id to [date, fingerprint, kind, symbol, amount]. */
   w: Written
 }
 
@@ -52,21 +56,33 @@ export function readState(state: unknown): SavedSync {
   for (const [id, a] of Object.entries(state.accounts)) {
     if (!isRecord(a) || typeof a.h !== 'string' || !DAY.test(a.h) || !isRecord(a.w)) continue
     if (a.n !== undefined && (typeof a.n !== 'string' || !DAY.test(a.n))) continue
-    const w: Record<string, readonly [string, string, RowKind]> = {}
+    if (a.t !== undefined && (typeof a.t !== 'string' || !DAY.test(a.t))) continue
+    const w: Record<string, Entry> = {}
     for (const [tid, e] of Object.entries(a.w)) {
-      if (Array.isArray(e) && e.length === 3 && typeof e[0] === 'string' && DAY.test(e[0]) && typeof e[1] === 'string' && (e[2] === 't' || e[2] === 'd')) {
-        w[tid] = [e[0], e[1], e[2]]
-      }
+      if (!Array.isArray(e) || e.length < 3 || e.length > 5) continue
+      const [date, fp, kind, symbol, amount] = e as unknown[]
+      if (typeof date !== 'string' || !DAY.test(date) || typeof fp !== 'string' || (kind !== 't' && kind !== 'd')) continue
+      if (symbol !== undefined && typeof symbol !== 'string') continue
+      if (amount !== undefined && (typeof amount !== 'number' || !Number.isFinite(amount))) continue
+      w[tid] = amount !== undefined ? [date, fp, kind, symbol as string | undefined ?? '', amount] : symbol !== undefined ? [date, fp, kind, symbol] : [date, fp, kind]
     }
-    out.accounts[id] = { h: a.h, ...(a.n ? { n: a.n } : {}), w }
+    out.accounts[id] = { h: a.h, ...(a.n ? { n: a.n } : {}), ...(a.t ? { t: a.t } : {}), w }
   }
   return out
 }
 
-/** The day a link's backfill starts or resumes at; null when it has none to do. */
-export function backfillFrom(kept: AccountState | undefined, link: JobAccount): string | null {
+/**
+ * The day a link's backfill starts or resumes at; null when it has none to do. `currentFrom` is the
+ * current report's first day: an account last synced through a day before the day before it (a
+ * pause, a relink, a run of failed jobs) backfills the gap from the day after.
+ */
+export function backfillFrom(kept: AccountState | undefined, link: JobAccount, currentFrom?: string): string | null {
   if (kept === undefined || link.historyFrom < kept.h) return link.historyFrom
-  return kept.n ?? null
+  const gap = kept.t !== undefined && currentFrom !== undefined && addDays(kept.t, 1) < currentFrom
+    ? (addDays(kept.t, 1) > link.historyFrom ? addDays(kept.t, 1) : link.historyFrom)
+    : undefined
+  // A paused backfill runs to yesterday from its next span, and every day before that is synced.
+  return kept.n ?? gap ?? null
 }
 
 /** The most days one request may span (the service's documented limit). */
@@ -162,6 +178,8 @@ interface Run {
   sameCurrency: boolean
   /** Its backfill reached yesterday in this job: the last span already held the query's period. */
   caughtUp?: boolean | undefined
+  /** A span could not be fetched: the error is the account's, but what was written is kept. */
+  stalled?: boolean | undefined
 }
 
 /** Records a failure as the account's error; an abort (the deadline) still ends the job. */
@@ -207,20 +225,23 @@ async function writeTrades(ctx: SyncContext, run: Run, st: FlexStatement, from: 
   const prev = run.state.w
   const c = planCorrections(prev, [...trades.trades, ...dividends.dividends], { from: st.from > from ? st.from : from, to: st.to })
   warnings.push(...c.warnings)
-  const next: Record<string, readonly [string, string, RowKind]> = { ...c.next }
+  const next: Record<string, Entry> = { ...c.next }
   const changed = new Set<string>(), notFound = new Set<string>(), stuck = new Set<string>()
 
   for (const r of c.remove) {
     ctx.signal.throwIfAborted()
     try {
       await ctx.goaldy.deleteTrade(link.accountId, r.externalId)
-      if (r.why === 'gone') add(counts, 'removed')
+      if (r.why === 'gone') {
+        add(counts, 'removed')
+        warnings.push(`${rowText(r.externalId, [r.date, '', r.kind, r.symbol])} is no longer in the broker's report: taken back.`)
+      }
     } catch (e) {
       if (isApiError(e) && e.status === 404) {
         // Not this link's (the household's, another link's) or already gone: nothing taken back.
         notFound.add(r.externalId)
       } else if (rowRefusal(e)) {
-        warnings.push(`Could not take back trade ${r.externalId} of ${r.date}: ${refusal(e)}`)
+        warnings.push(`Could not take back ${rowText(r.externalId, [r.date, '', r.kind, r.symbol])}: ${refusal(e)}`)
         stuck.add(r.externalId)
         const old = prev[r.externalId]
         if (old) next[r.externalId] = old // tried again next sync
@@ -337,14 +358,14 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
     const kept = saved.accounts[link.externalId]
     const run: Run = { link, counts: {}, warnings: [], state: kept ? { ...kept, w: { ...kept.w } } : { h: link.historyFrom, w: {} }, base: null, sameCurrency: false }
     runs.push(run)
-    const start = backfillFrom(kept, link)
+    const st = current.statements.find((s) => s.accountId === link.externalId)
+    const start = backfillFrom(kept, link, st?.from)
     if (start !== null) {
       // A History from earlier than the one backfilled from starts over; otherwise it resumes.
       if (kept === undefined || link.historyFrom < kept.h) run.state.h = link.historyFrom
       if (start <= yesterday) run.state.n = start
       else delete run.state.n
     }
-    const st = current.statements.find((s) => s.accountId === link.externalId)
     if (st === undefined) {
       run.error = 'plugin-error'
       run.warnings.push(`${link.externalId} is not in the Flex Query's report: add the account to the query, or unlink it.`)
@@ -364,8 +385,23 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
       if (due.length === 0) continue
       if (i > 0 && deps.now() - started > deps.budgetMs) { paused = range.from; break }
       ctx.progress(`Fetching the report from ${range.from} to ${range.to} (${i + 1} of ${ranges.length})`)
-      const report = await deps.fetch(range)
-      requireSections(report, due.map((r) => r.link))
+      let report: FlexReport
+      try {
+        report = await deps.fetch(range)
+        requireSections(report, due.map((r) => r.link))
+      } catch (e) {
+        // The deadline ends the job (its state cannot be saved then); a refused token fails it.
+        if (ctx.signal.aborted || (e instanceof PluginError && e.kind === 'sign-in')) throw e
+        const kind: JobError = e instanceof PluginError ? e.kind : 'provider-down'
+        const why = e instanceof Error ? e.message.slice(0, 200) : 'unknown failure'
+        for (const run of due) {
+          run.error = kind
+          run.stalled = true
+          run.warnings.push(`The report from ${range.from} to ${range.to} could not be fetched (${why}): what came before is kept, and the next sync goes on from ${run.state.n}.`)
+        }
+        paused = range.from
+        break
+      }
       for (const run of due) {
         const st = report.statements.find((s) => s.accountId === run.link.externalId)
         try {
@@ -392,14 +428,20 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   }
 
   const ok = runs.filter((r) => r.error === undefined)
-  if (runs.length > 0 && ok.length === 0) {
+  // A stalled account keeps what it wrote: its state is saved, and the job ends partial.
+  const kept = runs.filter((r) => r.error === undefined || r.stalled)
+  if (runs.length > 0 && kept.length === 0) {
     const firstRun = runs[0]!
     throw new PluginError(firstRun.error!, firstRun.warnings.at(-1) ?? 'No linked account synced.')
   }
 
   // Accounts this job was not handed keep their state as it was.
   const next: SavedSync = { v: 2, accounts: { ...saved.accounts } }
-  for (const run of ok) next.accounts[run.link.externalId] = run.state
+  for (const run of kept) {
+    // Synced through the current report's last day, unless a span stopped short of it.
+    if (!run.stalled) run.state.t = currentTo(current, run)
+    next.accounts[run.link.externalId] = run.state
+  }
   const dropped = fitState(next)
 
   const perAccount: AccountOutcome[] = runs.map((r) => ({

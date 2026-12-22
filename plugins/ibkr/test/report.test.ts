@@ -179,3 +179,25 @@ test('only EXECUTION trades and SUMMARY positions count; a section holding only 
   const orders = buildReport().replace(/<Trades>[\s\S]*?<\/Trades>/, '<Trades>\n<Order accountId="U0000001" levelOfDetail="ORDER" />\n</Trades>')
   assert.deepEqual(parseReport(orders).statements[0]!.missing, ['Trades'])
 })
+
+test('only DETAIL cash transactions count, so a query with a summary level also ticked doubles nothing', () => {
+  const summary = { levelOfDetail: 'SUMMARY', currency: 'USD', dateTime: '20261116;202000', description: 'SUMMARY' }
+  const xml = buildReport({ extraCashTransactions: { U0000001: [
+    { ...summary, type: 'Dividends', transactionID: '9000000293', actionID: '7000000001', amount: '12.50', symbol: 'ACME', conid: '100001' },
+    { ...summary, type: 'Deposits/Withdrawals', transactionID: '9000000291', dateTime: '20261102', amount: '5000' },
+  ] } })
+  const [st] = parseReport(xml).statements
+  assert.equal(st!.cashTransactions.length, 7)
+  assert.ok(!st!.cashTransactions.some((c) => c.transactionID.startsWith('900000029')))
+  const onlySummary = buildReport().replaceAll('levelOfDetail="DETAIL"', 'levelOfDetail="SUMMARY"')
+  assert.deepEqual(parseReport(onlySummary).statements[0]!.missing, ['CashTransactions'])
+})
+
+test('cash transactions without levelOfDetail all count, as before', () => {
+  const xml = buildReport().replaceAll(' levelOfDetail="DETAIL"', '')
+  assert.ok(!xml.includes('levelOfDetail="DETAIL"'))
+  const [st] = parseReport(xml).statements
+  assert.equal(st!.cashTransactions.length, 7)
+  const more = buildReport({ extraCashTransactions: { U0000001: [{ levelOfDetail: 'none', type: 'Deposits/Withdrawals', transactionID: '9000000299', dateTime: '20261102', amount: '1', description: 'X' }] } })
+  assert.equal(parseReport(more).statements[0]!.cashTransactions.length, 8)
+})

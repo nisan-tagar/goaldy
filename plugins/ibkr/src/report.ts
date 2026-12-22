@@ -250,7 +250,8 @@ function rowsOf(section: unknown, row: string): Element[] {
 }
 
 /**
- * The rows of a section at one level of detail (`EXECUTION` trades, `SUMMARY` positions); a row
+ * The rows of a section at one level of detail (`EXECUTION` trades, `SUMMARY` positions, `DETAIL`
+ * cash transactions); a row
  * without the attribute counts. `onlyOther` when the section holds rows, of any element, but none
  * at that level: the level is unticked in the query, which is a missing section, not an empty one.
  */
@@ -265,8 +266,11 @@ function statementOf(st: Element): FlexStatement {
   const s = reader('FlexStatement', st)
   const openPositions = leveled(st.OpenPositions, 'OpenPosition', 'SUMMARY')
   const tradeRows = leveled(st.Trades, 'Trade', 'EXECUTION')
+  // A summary level ticked beside the detail one repeats each dividend and deposit: detail only.
+  const cashRows = leveled(st.CashTransactions, 'CashTransaction', 'DETAIL')
   const missing = SECTIONS.filter((name) => st[name] === undefined
-    || (name === 'OpenPositions' && openPositions.onlyOther) || (name === 'Trades' && tradeRows.onlyOther))
+    || (name === 'OpenPositions' && openPositions.onlyOther) || (name === 'Trades' && tradeRows.onlyOther)
+    || (name === 'CashTransactions' && cashRows.onlyOther))
   const info = isElement(st.AccountInformation) ? reader('AccountInformation', st.AccountInformation) : null
 
   const positions = openPositions.rows.map((el): Position => {
@@ -308,7 +312,7 @@ function statementOf(st: Element): FlexStatement {
     }
   })
 
-  const cashTransactions = rowsOf(st.CashTransactions, 'CashTransaction').map((el): CashTransaction => {
+  const cashTransactions = cashRows.rows.map((el): CashTransaction => {
     const r = reader('CashTransaction', el)
     const dateTime = r.dateTime('dateTime')
     return {

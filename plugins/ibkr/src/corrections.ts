@@ -25,8 +25,14 @@ export const GONE_MAX_SHARE = 0.2
 /** `t` a row of the Trades section (a trade or a conversion), `d` a dividend. */
 export type RowKind = 't' | 'd'
 
-/** Each written trade: its `externalId` to its date, fingerprint and kind. */
-export type Written = Record<string, readonly [date: string, fingerprint: string, kind: RowKind]>
+/**
+ * One written row: date, fingerprint, kind, symbol, and for a dividend the amount logged (so a
+ * warning can name what Goaldy holds).
+ */
+export type Entry = readonly [date: string, fingerprint: string, kind: RowKind, symbol?: string | undefined, amount?: number | undefined]
+
+/** Each written trade: its `externalId` to its entry. */
+export type Written = Record<string, Entry>
 
 /** The days a report covers for an account: History from or the report's first day, to its last. */
 export interface Window {
@@ -39,6 +45,8 @@ export interface Removal {
   date: string
   /** `changed`: written again after; `gone`: the report no longer holds it. */
   why: 'changed' | 'gone'
+  kind: RowKind
+  symbol: string | undefined
 }
 
 export interface Corrections {
@@ -61,6 +69,25 @@ export function addDays(date: string, days: number): string {
 export const kindOf = (t: PlannedTrade): RowKind => (t.request.kind === 'dividend' ? 'd' : 't')
 const NOUN: Record<RowKind, [string, string]> = { t: ['trade', 'trades'], d: ['dividend', 'dividends'] }
 
+/** What the state remembers of a planned row. */
+export function entryOf(t: PlannedTrade): Entry {
+  const symbol = t.request.symbol ?? ''
+  return kindOf(t) === 'd' && t.request.amount !== undefined
+    ? [t.date, t.fingerprint, 'd', symbol, t.request.amount]
+    : [t.date, t.fingerprint, kindOf(t), symbol]
+}
+
+/** "Trade of ACME on 2026-11-03 (9000000101)": a remembered row in a sentence. */
+export function rowText(id: string, e: Entry): string {
+  return `${e[2] === 'd' ? 'Dividend' : 'Trade'}${e[3] ? ` of ${e[3]}` : ''} on ${e[0]} (${id})`
+}
+
+/** At most five rows named, then how many more. */
+function listed(rows: [string, Entry][]): string {
+  const named = rows.slice(0, 5).map(([id, e]) => rowText(id, e)).join('; ')
+  return rows.length > 5 ? `${named}; and ${rows.length - 5} more` : named
+}
+
 const what = (t: PlannedTrade): string =>
   `The ${t.request.kind}${t.request.symbol ? ` of ${t.request.symbol}` : ''} ${t.externalId} of ${t.date}`
 
@@ -68,14 +95,14 @@ const what = (t: PlannedTrade): string =>
  * Whether the rows of one kind the report no longer holds may be taken back: the report holds
  * another row of that kind in the window (so the section was read), none of them is on the
  * window's uncertain first days, and they are few, in number and as a share of what is
- * remembered there.
+ * remembered there (at most five, and at most a fifth of them or one, whichever is more).
  */
 export function goneIsSafe(gone: string[], remembered: number, othersInWindow: number, window: Window): boolean {
   const edge = addDays(window.from, EDGE_DAYS)
   return othersInWindow >= 1
     && gone.every((date) => date >= edge)
     && gone.length <= GONE_MAX
-    && gone.length <= GONE_MAX_SHARE * remembered
+    && gone.length <= Math.max(1, GONE_MAX_SHARE * remembered)
 }
 
 export function planCorrections(prev: Written, now: PlannedTrade[], window: Window): Corrections {
@@ -83,7 +110,7 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
   const remove: Removal[] = []
   const write: PlannedTrade[] = []
   const warnings: string[] = []
-  const next: Record<string, readonly [string, string, RowKind]> = {}
+  const next: Record<string, Entry> = {}
   const present = new Set(now.map((t) => t.externalId))
   const inWindow = (date: string) => date >= window.from && date <= window.to && date >= keepFrom
 
@@ -93,14 +120,12 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
     if (gone.length === 0) continue
     const others = now.filter((t) => kindOf(t) === kind && t.date >= window.from && t.date <= window.to).length
     if (goneIsSafe(gone.map(([, e]) => e[0]), remembered.length, others, window)) {
-      for (const [id, [date]] of gone) {
-        remove.push({ externalId: id, date, why: 'gone' })
-        warnings.push(`Trade ${id} of ${date} is no longer in the broker's report: taken back.`)
-      }
+      // The caller says "taken back" once the delete succeeded.
+      for (const [id, e] of gone) remove.push({ externalId: id, date: e[0], why: 'gone', kind: e[2], symbol: e[3] })
     } else {
       const [one, many] = NOUN[kind]
       const them = gone.length === 1 ? 'it' : 'them'
-      warnings.push(`The report no longer shows ${gone.length} ${gone.length === 1 ? one : many} Goaldy holds from ${window.from} to ${window.to}: nothing was taken back. If the broker cancelled ${them}, remove ${them} in Goaldy.`)
+      warnings.push(`The report no longer shows ${gone.length} ${gone.length === 1 ? one : many} Goaldy holds: ${listed(gone)}. Nothing was taken back. If the broker cancelled ${them}, remove ${them} in Goaldy.`)
     }
   }
   const taken = new Set(remove.map((r) => r.externalId))
@@ -110,19 +135,20 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
     const old = prev[t.externalId]
     if (old === undefined) {
       write.push(t)
-      next[t.externalId] = [t.date, t.fingerprint, kindOf(t)]
+      next[t.externalId] = entryOf(t)
     } else if (old[1] === t.fingerprint) {
       next[t.externalId] = old
     } else if (old[0] < window.from) {
-      warnings.push(`${what(t)} looks changed, but the report holds only part of it (Goaldy has it on ${old[0]}, before ${window.from}): left as written.`)
+      const logged = old[4] !== undefined ? `, logged as ${old[4]}` : ''
+      warnings.push(`${rowText(t.externalId, old)}${logged}: the broker's report from ${window.from} holds only part of it (a reversal or a reissue, say), so it was left as written and the logged ${old[2] === 'd' ? 'amount' : 'trade'} may be out of date. Check it against the broker's statement.`)
       next[t.externalId] = old
     } else if (t.date < keepFrom) {
       warnings.push(`${what(t)} changed at the broker. It is older than ${KEEP_DAYS} days, so Goaldy keeps it as first written.`)
       next[t.externalId] = old
     } else {
-      remove.push({ externalId: t.externalId, date: old[0], why: 'changed' })
+      remove.push({ externalId: t.externalId, date: old[0], why: 'changed', kind: old[2], symbol: old[3] })
       write.push(t)
-      next[t.externalId] = [t.date, t.fingerprint, kindOf(t)]
+      next[t.externalId] = entryOf(t)
     }
   }
 

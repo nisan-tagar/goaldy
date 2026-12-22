@@ -56,7 +56,9 @@ Do not tick currency conversion rates: every row already carries its rate to the
 - **Value history**: the account's value on the last day of each past month.
 
 A sync can be run again safely: what is already in Goaldy is left as it is. When the broker changes
-a recent trade or dividend (a late tax row, say), the next sync replaces it.
+a recent trade or dividend (a late tax row, say), the next sync replaces it when it is safe to;
+otherwise the sync warns and names it, for you to fix in Goaldy. A sync after a pause fetches the
+days it missed.
 
 ## What it leaves out
 
