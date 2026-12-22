@@ -86,6 +86,9 @@ jobs:
           sha256sum "$RUNNER_TEMP/out/plugins.json" > "$RUNNER_TEMP/catalogue.sha256"
       - name: Build the docs
         working-directory: docs-site
+        env:
+          # The changelog page is generated from the releases list fetched above.
+          GOALDY_RELEASES_JSON: ${{ runner.temp }}/releases.json
         run: |
           set -euo pipefail
           npm run build

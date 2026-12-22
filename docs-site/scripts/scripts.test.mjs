@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rewriteHref, toPage } from './sync-public-docs.mjs';
 import { checkPage, fencedLines, sourceLines, sourcesOf } from './check-commands.mjs';
+import { appReleases, changelogPage, releaseNotes, sdkPage } from './generate-pages.mjs';
 import { checkSite, linksIn } from './check-links.mjs';
 
 const file = { isDirectory: () => false };
@@ -94,4 +95,34 @@ test('the link check finds a missing page and a missing fragment, and accepts th
     ['docs/index.html', '/elsewhere/', 'outside'],
     ['index.html', 'https://nisan-tagar.github.io/goaldy/he/', 'no'],
   ]);
+});
+
+test('a generated page is not checked for commands; a page with any other source is', () => {
+  const page = (sources) => `---\nsources: [${sources}]\n---\n\n\`\`\`\nnpx goaldy-plugin build\n\`\`\`\n`;
+  assert.deepEqual(checkPage(page('generated:@goaldy/sdk@13.0.0'), () => null), []);
+  assert.equal(checkPage(page('generated:releases, public:a.md'), () => 'other').length, 1);
+});
+
+test('the changelog lists app releases only, newest version first, without the app repository\'s PR numbers', () => {
+  const releases = [
+    { tag_name: 'v12.1.0', published_at: '2026-12-10T14:07:00Z', body: "## What's Changed\n* Review rows open the inspector by @someone in #184\n* chore(release): v12.1.0 by @github-actions[bot] in #182\n\n**Full Changelog**: https://example.com" },
+    { tag_name: 'example-broker-1.0.0', published_at: '2026-12-11T00:00:00Z', body: 'a plugin' },
+    { tag_name: 'v13.0.0', published_at: '2026-12-22T13:36:30Z', body: '## Upgrading to v13.0.0\n\n- **The first boot opens `/recovery`.**' },
+    { tag_name: 'v9.10.0', published_at: '2026-01-01T00:00:00Z', body: '' },
+  ];
+  assert.deepEqual(appReleases(releases).map((r) => r.tag_name), ['v13.0.0', 'v12.1.0', 'v9.10.0']);
+  assert.equal(releaseNotes(releases[0].body), '### Changes\n* Review rows open the inspector');
+  const page = changelogPage(releases);
+  assert.ok(page.indexOf('## v13.0.0') < page.indexOf('## v12.1.0'));
+  assert.match(page, /### Upgrading to v13\.0\.0/);
+  assert.doesNotMatch(page, /example-broker|#184|@someone/);
+  assert.match(changelogPage(null), /Releases/);
+});
+
+test('the SDK page is the README with its title replaced', () => {
+  const page = sdkPage('# @goaldy/sdk\n\nEverything.\n', '13.0.0');
+  assert.match(page, /^---\ntitle: The SDK\n/);
+  assert.match(page, /sources: \[generated:@goaldy\/sdk@13\.0\.0\]/);
+  assert.match(page, /Everything\./);
+  assert.doesNotMatch(page, /^# @goaldy/m);
 });

@@ -4,7 +4,7 @@
 // compared trimmed, or a whole inline code span in one. A substring is not enough, so `}` or a
 // shortened command does not pass, and a command that changes in docs/quickstart.md or
 // docker-compose.yml fails the build until the page follows. Every `public:` source of every page
-// must exist.
+// must exist. A page whose sources are all `generated:` is a copy made by a script and is skipped.
 //
 //   node scripts/check-commands.mjs
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -65,7 +65,9 @@ export function checkPage(markdown, read, checkCommands = true) {
     // A Hebrew page lists its English page as a source; commands come from the files, not it.
     else if (!s.startsWith('docs-site/')) texts.push(sourceLines(t));
   }
-  if (!checkCommands) return problems;
+  // A generated page (the SDK's README, the changelog) is its source copied whole: nothing to check.
+  const all = sourcesOf(markdown);
+  if (!checkCommands || (all.length > 0 && all.every((s) => s.startsWith('generated:')))) return problems;
   for (const { line, text } of fencedLines(markdown)) {
     if (!texts.some((t) => t.has(text))) {
       problems.push({ line, problem: `"${text}" is in no public source of this page (${sources.join(', ') || 'none'})` });

@@ -32,8 +32,17 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Test the docs scripts
         run: node --test docs-site/scripts/*.test.mjs
+      - name: Fetch the releases for the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | {tag_name, published_at, body}' | jq -s . > "$RUNNER_TEMP/releases.json"
       - name: Build
         working-directory: docs-site
+        env:
+          GOALDY_RELEASES_JSON: ${{ runner.temp }}/releases.json
         run: npm run build
       - name: Assemble with the landing page and check
         run: |
