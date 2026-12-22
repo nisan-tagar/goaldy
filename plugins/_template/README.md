@@ -14,3 +14,4 @@ Copy this folder to `plugins/<your-plugin-id>/` and make it yours. The whole gui
 | `src/main.ts` | the entry; leave it as it is |
 | `test/` | tests against the SDK's fake Goaldy: `npm test` |
 | `icon.png` | a PNG, at most 256 px and 64 kB |
+| `CLAUDE.md` | the plugin's design log: what it does, what was learned about the provider, decisions, the plan; an agent reads it first and updates it last |
