@@ -1,0 +1,16 @@
+{
+  "id": "ibkr",
+  "name": "Interactive Brokers",
+  "version": "0.1.0",
+  "author": "Goaldy",
+  "icon": "icon.png",
+  "provides": ["sync"],
+  "permissions": ["positions:write", "trades:write", "trades:delete", "transactions:write", "valuations:write"],
+  "requires": [],
+  "settings": [
+    { "id": "token", "type": "secret", "required": true },
+    { "id": "queryId", "type": "text", "required": true },
+    { "id": "tokenExpires", "type": "date", "required": false }
+  ],
+  "sync": { "refreshes": ["positions", "trades", "transactions", "valuations"], "minInterval": 360 }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "goaldy-plugin-ibkr",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "build": "goaldy-plugin build"
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.12.1"
+  },
+  "devDependencies": {
+    "@goaldy/sdk": "13.0.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "description": "Positions, cash, trades, dividends and transfers from Interactive Brokers, through a Flex Query.",
+  "settings": {
+    "token": { "label": "Flex Web Service token" },
+    "queryId": { "label": "Flex Query ID" },
+    "tokenExpires": { "label": "Token expires on" }
+  }
+}
