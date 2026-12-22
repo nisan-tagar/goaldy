@@ -3,20 +3,19 @@
 **The private household balance sheet that tells you whether the decision you are about to
 make actually works, across every currency, account and asset you own.**
 
-> **The terms, in one sentence.** Goaldy is closed-source software, free to self-host for
-> personal and household finances, provided as is with no warranty and no liability.
-> "Free" means free of charge, not open source. The full text is [LICENSE](LICENSE); the
-> code in this repository (the landing page, the deploy files, the scripts) is MIT
-> ([LICENSE-MIT](LICENSE-MIT)).
+One Docker container, one SQLite file you own, no cloud account.
 
-- **Landing page:** https://nisan-tagar.github.io/goaldy/ · [בעברית](https://nisan-tagar.github.io/goaldy/he/)
-- **Live demo, read-only:** https://goaldy-latest-1.onrender.com (a free host that sleeps; the first visit takes about 40 seconds to wake). Sign in as `demo@goaldy.app` with password `demo`.
-- **Releases and release notes:** [Releases](https://github.com/nisan-tagar/goaldy/releases)
-- **Bugs:** [Issues](https://github.com/nisan-tagar/goaldy/issues) · **questions and ideas:** [Discussions](https://github.com/nisan-tagar/goaldy/discussions)
+![The Overview](site/img/overview.webp)
+
+| | |
+|---|---|
+| **Documentation** | https://nisan-tagar.github.io/goaldy/docs/ |
+| **Website** | https://nisan-tagar.github.io/goaldy/ ([בעברית](https://nisan-tagar.github.io/goaldy/he/)) |
+| **Live demo** | https://goaldy-latest-1.onrender.com, read-only. Sign in as `demo@goaldy.app`, password `demo`. The host sleeps: the first visit takes about 40 seconds |
+| **Releases** | [Release notes](https://github.com/nisan-tagar/goaldy/releases) |
+| **Help** | [Report a bug](https://github.com/nisan-tagar/goaldy/issues), [ask or suggest](https://github.com/nisan-tagar/goaldy/discussions) |
 
 ## Install
-
-One command, then open http://localhost:3000/setup with the one-time token the first boot prints.
 
 ```bash
 docker run -d --name goaldy -p 3000:3000 \
@@ -25,49 +24,62 @@ docker run -d --name goaldy -p 3000:3000 \
 docker logs goaldy | grep -A1 "Setup token"
 ```
 
-No clone needed. [`docker-compose.yml`](docker-compose.yml) is the same container written
-down for a NAS or a server. The whole guide, including pinning a version, putting it behind
-TLS, backups and recovery: [docs/quickstart.md](docs/quickstart.md).
-The image is `ghcr.io/nisan-tagar/goaldy`; every release is tagged `vX.Y.Z` and `latest`.
+Open http://localhost:3000/setup and enter the token the second command prints.
 
-## What it is
+Prefer Compose, a pinned version, TLS or a NAS? See
+[Getting started](https://nisan-tagar.github.io/goaldy/docs/getting-started/install/).
 
-One Docker container, one SQLite file the household owns, no cloud dependency and no
-third-party identity provider.
+## What you get
 
-- **Net worth from what you own, not only what a bank feed can see.** A flat, a pension, a study fund, a foreign brokerage and a mortgage's true balance owed, each valued as of a date, with the change over any period broken down by what moved.
-- **A figure the data cannot support is not printed.** It shows its name, a dash and what would fix it. Never a plausible number, never a blank.
-- **An Overview that says what needs attention**: stale balances, a bill that is late, transactions to review, goals by schedule, the budgets running hottest, where the month's money went.
-- **A Plan that runs the next decades on your real numbers**: monthly margin, the safety net, retirement, the what-if slider. Growth is an assumption you set, labelled as one.
-- **Reports**: cash flow, net worth over time, compare periods.
-- **Every currency**, one base currency for reporting, Hebrew with right-to-left layout.
-- **Your data stays yours**: byte-identical backup and restore, daily local backups, a REST API with OpenAPI docs at `/api/docs`, an MCP server at `/api/mcp`, and an in-app assistant that uses a key you supply and never writes without asking.
+- **Net worth from everything you own.** A flat, a pension, a study fund, a foreign brokerage and a mortgage's true balance owed, each valued as of a date.
+- **No invented figures.** When the data cannot support a number, Goaldy shows a dash and what would fix it.
+- **An Overview of what needs attention.** Stale balances, late bills, transactions to review, goals, the budgets running hottest.
+- **A Plan on your real numbers.** Monthly margin, the safety net, retirement and what-if, over the next decades.
+- **Reports.** Cash flow, net worth over time, compare periods.
+- **Every currency,** one base currency for reporting, and Hebrew with right-to-left layout.
+- **Your data stays yours.** Byte-identical backup and restore, daily local backups, import from CSV, Excel, JSON and QIF.
 
-![The Overview](site/img/overview.webp)
+The full tour: [Product](https://nisan-tagar.github.io/goaldy/docs/product/).
 
 ## Plugins
 
-Plugins bring bank and broker data in on a schedule. They run in a second container, the plugin
-host, which holds no credential for Goaldy and writes only what you approve. Off by default:
-[switch it on](docs/plugins/install.md). Every plugin listed is reviewed here before it is merged
-([review](docs/plugins/review.md)); to write one, start from [`plugins/_template`](plugins/_template)
-([authoring](docs/plugins/authoring.md)). Without plugins, data comes in through the importer
-(CSV, Excel, JSON, QIF), the ingest API or by hand.
+Plugins bring bank and broker data in on a schedule. They run in a second container that holds
+no credential for Goaldy and writes only what you approve. Every plugin listed is reviewed in
+this repository before it is merged.
+
+- [Use plugins](https://nisan-tagar.github.io/goaldy/docs/plugins/): switch the plugin host on, install, connect accounts.
+- [Write a plugin](https://nisan-tagar.github.io/goaldy/docs/plugins/writing/): start from [`plugins/_template`](plugins/_template).
+- [How plugins are reviewed](https://nisan-tagar.github.io/goaldy/docs/plugins/review/).
+
+## For developers and agents
+
+- **REST API.** Every route is described in OpenAPI: [API reference](https://nisan-tagar.github.io/goaldy/docs/api/). Your own instance serves the same at `/api/docs`.
+- **SDK.** [`@goaldy/sdk`](https://www.npmjs.com/package/@goaldy/sdk) on npm: types, the plugin runtime, test helpers and the OpenAPI document. Published with every release.
+- **MCP server.** Point an agent at `/api/mcp` on your instance: [MCP](https://nisan-tagar.github.io/goaldy/docs/api/mcp/).
+- **Claude skills.** [`.claude/skills/`](.claude/skills) holds skills for writing and reviewing a plugin: [Skills](https://nisan-tagar.github.io/goaldy/docs/skills/).
+- **In-app assistant.** Uses a key you supply and never writes without asking.
+
+## Licence
+
+Goaldy is closed-source software, free to self-host for personal and household finances,
+provided as is with no warranty and no liability. "Free" means free of charge, not open source.
+The terms are in [LICENSE](LICENSE). The code in this repository is MIT
+([LICENSE-MIT](LICENSE-MIT)).
 
 ## This repository
 
-| Path | What it is | Licence |
-|---|---|---|
-| `site/` | The landing page and the plugin catalogue, published to GitHub Pages | MIT |
-| `docker-compose.yml`, `docker-compose.browser.yml`, `browser/`, `docs/` | Install and operator guides; the browser layer for plugins | MIT |
-| `plugins/` | Plugin sources, the template and a sample; each released here as `<id>-<version>` | MIT |
-| `scripts/` | The privacy scan, the plugin checks, the catalogue and the smoke test | MIT |
-| `.claude/skills/` | Agent skills: writing and reviewing a plugin | MIT |
-| `LICENSE` | The terms the app image ships under | — |
+The app's source is private. This repository holds everything around it, and the app's releases
+are published here.
 
-The app's source lives in a private repository. Releases are created here by its release
-workflow, so the release history is public even though the code is not.
+| Path | What it is |
+|---|---|
+| `plugins/` | Plugin sources and the template. Each plugin is released here as `<id>-<version>` |
+| `docs/` | Install, operator and plugin guides |
+| `site/` | The website and the plugin catalogue, published to GitHub Pages |
+| `docker-compose.yml`, `docker-compose.browser.yml`, `browser/` | Deploy files, and the browser layer for plugins that need one |
+| `scripts/` | The privacy scan, the plugin checks, the catalogue build and the smoke test |
+| `.claude/skills/` | Agent skills |
 
 **No personal data, ever.** Every screenshot comes from a hand-written demo ledger, every
-fixture is invented, and a privacy scan runs in CI on every push. If you report a bug, keep
-your own ledger out of it too; the issue template says how.
+fixture is invented, and a privacy scan runs on every push. If you report a bug, keep your own
+ledger out of it too; the issue template says how.
