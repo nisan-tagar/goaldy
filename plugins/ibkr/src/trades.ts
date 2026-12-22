@@ -10,6 +10,7 @@
  * - A short sale (a SELL that opens) and a buy to cover (a BUY that closes) are left out with a
  *   warning, as a short position is.
  * - A quantity with more decimals than Goaldy holds is left out with a warning, never cut.
+ * - A cancellation (`BUY (Ca.)`) and the one execution it matches are both left out (`cancelled`).
  * - A conversion (`CASH`) is one `fx` row: the base currency's leg, signed, commission included.
  *   A conversion between two other currencies has no such leg and is left out with a warning.
  */
@@ -37,15 +38,42 @@ function commissionRate(t: Trade, base: string): Exact | null {
   return null
 }
 
+/** A cancellation row: `BUY (Ca.)` or `SELL (Ca.)`. */
+const CANCEL = /^(BUY|SELL)\s*\(Ca\.?\)$/i
+
+/**
+ * The trades a cancellation row takes back: the one execution of the same `tradeID`, security and
+ * size that is not itself a cancellation. Both rows are then left out, so a trade written before
+ * is taken back by the corrections (it is no longer planned). NOT VERIFIED against a real
+ * cancellation: one that matches no single execution stays a warning.
+ */
+function cancelled(trades: Trade[]): { pairs: Map<Trade, Trade>; lone: Set<Trade> } {
+  const pairs = new Map<Trade, Trade>()
+  const lone = new Set<Trade>()
+  for (const c of trades) {
+    if (!CANCEL.test(c.buySell)) continue
+    const matches = trades.filter((t) => side(t) !== null && !pairs.has(t) && t.tradeID !== '' && t.tradeID === c.tradeID
+      && t.conid === c.conid && abs(t.quantity) === abs(c.quantity))
+    if (matches.length === 1) { pairs.set(matches[0]!, c); pairs.set(c, matches[0]!) } else lone.add(c)
+  }
+  return { pairs, lone }
+}
+
 export function tradesFor(statement: FlexStatement, from: string): PlannedTrades {
   const base = baseCurrencyOf(statement)
   const trades: PlannedTrade[] = []
   const warnings: string[] = []
+  const { pairs } = cancelled(statement.trades)
 
   for (const t of statement.trades) {
     if (t.tradeDate < from) continue
     const kind = side(t)
     const what = `${t.symbol} trade ${t.transactionID} on ${t.tradeDate}`
+    const cancel = pairs.get(t)
+    if (cancel !== undefined) {
+      if (side(t) !== null) warnings.push(`${what} was cancelled by ${cancel.transactionID}: not logged.`)
+      continue
+    }
     if (kind === null) { warnings.push(`${what} is marked "${t.buySell}": left out.`); continue }
     if (t.quantity === 0n) continue
     const rate = commissionRate(t, base)

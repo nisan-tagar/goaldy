@@ -128,3 +128,19 @@ test('a fingerprint is stable across parses and changes with any economic field'
   assert.match(a!.fingerprint, /^[0-9a-f]{16}$/)
   assert.notEqual(a!.fingerprint, b!.fingerprint)
 })
+
+test('a cancellation and the one execution it matches are both left out, with a warning', () => {
+  const cancel = { ...base, transactionID: '9000000915', buySell: 'BUY (Ca.)', quantity: exact('-4'), openCloseIndicator: 'C' }
+  const other = one.trades[1]!
+  const { trades, warnings } = tradesFor(with_(base, other, cancel), FROM)
+  assert.deepEqual(trades.map((t) => t.externalId), ['9000000102'])
+  assert.deepEqual(warnings.length, 1)
+  assert.match(warnings[0]!, /9000000101 .*cancelled by 9000000915/)
+})
+
+test('a cancellation matching no single execution stays a warning', () => {
+  const cancel = { ...base, transactionID: '9000000916', tradeID: '8000000999', buySell: 'SELL (Ca.)' }
+  const { trades, warnings } = tradesFor(with_(base, cancel), FROM)
+  assert.deepEqual(trades.map((t) => t.externalId), ['9000000101'])
+  assert.match(warnings[0]!, /9000000916.*"SELL \(Ca\.\)"/)
+})
