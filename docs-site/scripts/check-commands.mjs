@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Commands on the docs home and the Getting started pages are copied from public files, never
-// retyped. Every line of every fenced block on those pages must appear in one of the page's
-// `public:` sources (its front matter), so a command that changes in docs/quickstart.md or
+// retyped. Every line of every fenced block on those pages must be a whole line of one of the
+// page's `public:` sources (its front matter), compared trimmed, or a whole inline code span in
+// one: a substring is not enough, so `}` or a shortened command does not pass, so a command that changes in docs/quickstart.md or
 // docker-compose.yml fails the build until the page follows. Every `public:` source of every
 // page must exist.
 //
@@ -37,6 +38,22 @@ export function fencedLines(markdown) {
   return out;
 }
 
+/**
+ * The lines a source file vouches for: each trimmed line, the same without a leading list or
+ * quote marker, and the text of each inline code span.
+ */
+export function sourceLines(text) {
+  const out = new Set();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    out.add(line);
+    out.add(line.replace(/^(?:[-*+>]|\d+\.)\s+/, ''));
+    for (const m of line.matchAll(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g)) out.add(m[2].trim());
+  }
+  return out;
+}
+
 /** Problems on one page: [{ line, problem }]. `read` returns a public file's text or null. */
 export function checkPage(markdown, read, checkCommands = true) {
   const problems = [];
@@ -46,11 +63,11 @@ export function checkPage(markdown, read, checkCommands = true) {
     const t = read(s);
     if (t === null) problems.push({ line: 1, problem: `source public:${s} does not exist` });
     // A Hebrew page lists its English page as a source; commands come from the files, not it.
-    else if (!s.startsWith('docs-site/')) texts.push(t);
+    else if (!s.startsWith('docs-site/')) texts.push(sourceLines(t));
   }
   if (!checkCommands) return problems;
   for (const { line, text } of fencedLines(markdown)) {
-    if (!texts.some((t) => t.includes(text))) {
+    if (!texts.some((t) => t.has(text))) {
       problems.push({ line, problem: `"${text}" is in no public source of this page (${sources.join(', ') || 'none'})` });
     }
   }

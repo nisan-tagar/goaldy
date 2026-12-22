@@ -36,7 +36,7 @@ When a release changes the database's format, its first boot opens `/recovery` i
 The old file stays beside the new one, renamed `goaldy.v<old>-incompatible-<timestamp>.db`. Everyone signs in again. Undo history and import history are not carried.
 
 :::note[Going back]
-Stop the container, put the renamed file back as `goaldy.db` in the volume, and run the previous tag. The release notes of a release that changes the format say so.
+Stop the container, `mv` the renamed file back to `goaldy.db` in the volume, and run the previous image tag.
 :::
 
 ## With plugins or the browser layer

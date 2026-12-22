@@ -100,9 +100,20 @@ jobs:
           done
           ( cd site && find img -type f ) | while read -r f; do cmp -s "site/$f" "$out/$f" || { echo "::error::$f differs from site/"; exit 1; }; done
           for f in index.html he/index.html style.css tokens.css; do cmp -s "site/$f" "$out/$f" || { echo "::error::$f differs from site/"; exit 1; }; done
-          for id in $(jq -r '.plugins[]?.id // empty' "$out/plugins.json"); do
+          # Every listed plugin declares an icon (iconUrl, build-catalogue.mjs); each must be on disk.
+          # The counts are taken first, so a jq failure stops the step instead of skipping the loop.
+          total=$(jq '.plugins | length' "$out/plugins.json")
+          ids=$(jq -r '.plugins[] | select(.iconUrl) | .id' "$out/plugins.json")
+          declared=$(jq '[.plugins[] | select(.iconUrl)] | length' "$out/plugins.json")
+          found=0
+          for id in $ids; do
             [ -f "$out/plugins/icons/$id.png" ] || { echo "::error::plugins/icons/$id.png is missing"; exit 1; }
+            found=$((found + 1))
           done
+          if [ "$total" -gt 0 ] && { [ "$declared" -ne "$total" ] || [ "$found" -ne "$declared" ]; }; then
+            echo "::error::the catalogue lists $total plugins, $declared declare an icon, and $found icons were found"; exit 1
+          fi
+          echo "catalogue: $total plugins, $found icons checked"
           sha256sum -c "$RUNNER_TEMP/catalogue.sha256" >/dev/null || { echo "::error::plugins.json changed after the catalogue step"; exit 1; }
           node docs-site/scripts/check-links.mjs "$out"
           node docs-site/scripts/check-commands.mjs

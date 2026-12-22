@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rewriteHref, toPage } from './sync-public-docs.mjs';
-import { checkPage, fencedLines, sourcesOf } from './check-commands.mjs';
+import { checkPage, fencedLines, sourceLines, sourcesOf } from './check-commands.mjs';
 import { checkSite, linksIn } from './check-links.mjs';
 
 const file = { isDirectory: () => false };
@@ -60,6 +60,22 @@ test('a command that is not in a public source fails, and so does a missing sour
 test('a Hebrew page cannot vouch for a command through its English page', () => {
   const md = '---\nsources: [public:docs-site/en.md]\n---\n\n```bash\nrm -rf /\n```\n';
   assert.equal(checkPage(md, () => 'rm -rf /').length, 1);
+});
+
+test('a command must be a whole line of its source, not a piece of one', () => {
+  const source = 'services:\n  goaldy:\n    image: ghcr.io/nisan-tagar/goaldy:latest\n}\n- `docker compose pull`\nThen run `docker compose up -d` again.\n';
+  assert.ok(sourceLines(source).has('docker compose pull'));
+  const page = (line) => `---\nsources: [public:a.md]\n---\n\n\`\`\`\n${line}\n\`\`\`\n`;
+  const read = (p) => (p === 'a.md' ? source : null);
+  // A one-character line passes only because the source has it as a whole line.
+  assert.deepEqual(checkPage(page('}'), read), []);
+  assert.equal(checkPage(page('{'), read).length, 1);
+  // Near misses: a piece of a line, a piece of a code span, and a longer command.
+  assert.equal(checkPage(page('goaldy:latest'), read).length, 1);
+  assert.equal(checkPage(page('docker compose up'), read).length, 1);
+  assert.equal(checkPage(page('docker compose up -d --force-recreate'), read).length, 1);
+  assert.deepEqual(checkPage(page('docker compose up -d'), read), []);
+  assert.deepEqual(checkPage(page('image: ghcr.io/nisan-tagar/goaldy:latest'), read), []);
 });
 
 test('links in comments are not links', () => {
