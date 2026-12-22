@@ -1,0 +1,41 @@
+name: Plugin end to end
+
+# Weekly, and by hand: the published Goaldy and plugin host images, run as a household runs them
+# (docker-compose.yml with the plugins profile, the browser layer built on the host image), the
+# sample built from this repository with @goaldy/sdk from npm, installed from a catalogue the run
+# serves and from a folder, and synced. scripts/e2e/smoke.sh; it stops with one line when the
+# images or the SDK are not published yet. No secret, a read-only token, nothing pushed.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      app_image:
+        description: The Goaldy image
+        default: ghcr.io/nisan-tagar/goaldy:latest
+      host_image:
+        description: The plugin host image
+        default: ghcr.io/nisan-tagar/goaldy-plugin-host:latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-e2e
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Smoke test
+        env:
+          SMOKE_APP_IMAGE: ${{ inputs.app_image || 'ghcr.io/nisan-tagar/goaldy:latest' }}
+          SMOKE_HOST_IMAGE: ${{ inputs.host_image || 'ghcr.io/nisan-tagar/goaldy-plugin-host:latest' }}
+        run: bash scripts/e2e/smoke.sh

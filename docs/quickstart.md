@@ -33,7 +33,8 @@ docker compose up -d
 docker compose logs goaldy | grep -A1 "Setup token"
 ```
 
-Nothing here needs the repository cloned; the file is the only thing to download.
+Nothing here needs the repository cloned; the file is the only thing to download. Keep it in a
+folder of its own: plugins use a `plugins/` folder beside it.
 
 ## Pin a version
 
@@ -103,8 +104,9 @@ your infrastructure.
 
 The importer takes CSV, Excel, JSON and QIF with a mapping step that remembers each file
 format; the ingest API (`POST /api/transactions`, documented at `/api/docs`) takes rows from
-anything you script; everything else is typed in. A plugin runner with bank and valuation
-feeds is being built in this repository; see the README.
+anything you script; everything else is typed in. Plugins sync bank and broker data on a
+schedule, in a second container that is off until you switch it on:
+[Plugins in your Goaldy](plugins/install.md).
 
 ## Something is wrong
 

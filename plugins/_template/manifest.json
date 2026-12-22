@@ -1,0 +1,14 @@
+{
+  "id": "my-plugin",
+  "name": "My Plugin",
+  "version": "0.1.0",
+  "author": "Your name or handle",
+  "icon": "icon.png",
+  "provides": ["sync"],
+  "permissions": ["valuations:write"],
+  "requires": [],
+  "settings": [
+    { "id": "token", "type": "secret", "required": true }
+  ],
+  "sync": { "refreshes": ["valuations"], "minInterval": 720 }
+}

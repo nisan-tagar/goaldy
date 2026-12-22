@@ -1,0 +1,13 @@
+{
+  "URLBlocklist": ["file://*", "chrome://*", "chrome-untrusted://*", "devtools://*", "chrome-extension://*", "chrome-search://*", "filesystem:*"],
+  "AllowFileSelectionDialogs": false,
+  "DefaultFileSystemReadGuardSetting": 2,
+  "DefaultFileSystemWriteGuardSetting": 2,
+  "DnsOverHttpsMode": "off",
+  "BuiltInDnsClientEnabled": false,
+  "QuicAllowed": false,
+  "WebRtcIPHandling": "disable_non_proxied_udp",
+  "NetworkPredictionOptions": 2,
+  "ExtensionInstallBlocklist": ["*"],
+  "RemoteDebuggingAllowed": true
+}

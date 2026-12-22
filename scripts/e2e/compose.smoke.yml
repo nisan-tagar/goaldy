@@ -1,0 +1,52 @@
+# The smoke test's additions to the household's docker-compose.yml (smoke.sh). Only what a test
+# needs changes; every setting of the plugin host is the household's:
+# - the images smoke.sh names, and no published port (the client below is on the network);
+# - the catalogue's address: the run's own file server, which also answers as github.com and its
+#   asset host inside this project only, so a version installs exactly as a published one does;
+# - the run's throwaway CA: Goaldy trusts it through NODE_EXTRA_CA_CERTS; the host's installer
+#   child gets PATH alone by design, so for the host the CA replaces the image's system bundle
+#   (one file, read-only) and the host runs `node --use-system-ca`.
+services:
+  goaldy:
+    image: ${SMOKE_APP_IMAGE:?smoke.sh sets it}
+    ports: !reset []
+    environment:
+      GOALDY_PLUGIN_CATALOGUE_URL: https://plugins.smoke.test/plugins.json
+      NODE_EXTRA_CA_CERTS: /run/smoke/ca.pem
+    volumes:
+      - ${SMOKE_DIR:?}/tls/ca.pem:/run/smoke/ca.pem:ro
+    depends_on: [files]
+    restart: "no"
+
+  plugin-host:
+    command: ["node", "--use-system-ca", "dist/main.mjs"]
+    volumes:
+      - ${SMOKE_DIR:?}/tls/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+    restart: "no"
+
+  files:
+    image: ${SMOKE_NODE_IMAGE:?}
+    user: node
+    command: ["node", "/smoke/files-server.mjs"]
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${SMOKE_HERE:?}/files-server.mjs:/smoke/files-server.mjs:ro
+      - ${SMOKE_DIR:?}/www:/www:ro
+      - ${SMOKE_DIR:?}/tls/server.pem:/tls/server.pem:ro
+      - ${SMOKE_DIR:?}/tls/server.key:/tls/server.key:ro
+    networks:
+      default:
+        aliases: [github.com, release-assets.githubusercontent.com, plugins.smoke.test]
+      plugins:
+        aliases: [github.com, release-assets.githubusercontent.com, plugins.smoke.test]
+
+  client:
+    image: ${SMOKE_NODE_IMAGE:?}
+    user: node
+    command: ["sleep", "infinity"]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${SMOKE_HERE:?}/api.mjs:/smoke/api.mjs:ro

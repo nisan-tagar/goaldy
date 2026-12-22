@@ -1,0 +1,98 @@
+name: Plugin check comment
+
+# Posts the plugin check's report on its pull request. Runs from the default branch after a
+# Plugin check run ends, so it is the only plugin workflow with write access, and it never checks
+# out, installs or runs anything from the pull request:
+# - the report is the run's artefact, read as data: scripts/plugin-report.mjs (from the default
+#   branch) checks its shape and lengths, prints every value in a code span, so nothing in it
+#   formats, mentions or links, and builds the comment item by item within its budget; a report
+#   it cannot read is "the check itself failed";
+# - the pull request is found from GitHub's record of the run (its head repository, branch and
+#   commit), never from the report;
+# - the test result and whether the pull request changes .github/ or scripts/ come from GitHub's
+#   API, not from the run.
+on:
+  workflow_run:
+    workflows: [Plugin check]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Check out the default branch (its scripts render the comment)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+
+      - name: Find the pull request, its tests and its files
+        id: pr
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const run = context.payload.workflow_run
+            const { owner, repo } = context.repo
+            const head = `${run.head_repository.owner.login}:${run.head_branch}`
+            const pulls = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', head, per_page: 100 })
+            const pr = pulls.find((p) => p.head.sha === run.head_sha && p.base.repo.full_name === `${owner}/${repo}`)
+            if (!pr) { core.notice(`No open pull request has head ${run.head_sha}`); core.setOutput('number', ''); return }
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 })
+            const checksChanged = files.some((f) => /^(\.github|scripts)\//.test(f.filename) || /^(\.github|scripts)\//.test(f.previous_filename ?? ''))
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: run.id, per_page: 100 })
+            const test = jobs.find((j) => j.name === 'test')
+            const inspect = jobs.find((j) => j.name === 'inspect')
+            core.setOutput('number', String(pr.number))
+            core.setOutput('tests', test?.conclusion ?? 'unknown')
+            core.setOutput('inspect', inspect?.conclusion ?? 'unknown')
+            core.setOutput('checks', String(checksChanged))
+
+      - name: Download the report
+        if: steps.pr.outputs.number != ''
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: plugin-check-report
+          path: ${{ runner.temp }}/report
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Render the comment
+        if: steps.pr.outputs.number != ''
+        env:
+          TESTS: ${{ steps.pr.outputs.tests }}
+          INSPECT: ${{ steps.pr.outputs.inspect }}
+          CHECKS: ${{ steps.pr.outputs.checks }}
+        run: |
+          # The comment is built here, from the report's fields, within its budget (never cut by bytes).
+          node scripts/plugin-report.mjs render --report "$RUNNER_TEMP/report/report.json" \
+            --tests "$TESTS" --inspect "$INSPECT" --checks-changed "$CHECKS" > "$RUNNER_TEMP/comment.md"
+
+      - name: Post or update the comment
+        if: steps.pr.outputs.number != ''
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          NUMBER: ${{ steps.pr.outputs.number }}
+        with:
+          script: |
+            const fs = require('fs')
+            const marker = '<!-- goaldy-plugin-check -->'
+            let body = fs.readFileSync(`${process.env.RUNNER_TEMP}/comment.md`, 'utf8')
+            // render keeps within 50,000 bytes; past GitHub's limit anyway, say so rather than cut.
+            if (body.length > 65000) body = `${marker}\n## Plugin check\n\nThe comment would be too long: read the run's summary. Treat this pull request as failing until it is read.\n`
+            const { owner, repo } = context.repo
+            const issue_number = Number(process.env.NUMBER)
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 })
+            const mine = comments.find((c) => c.user?.type === 'Bot' && c.user?.login === 'github-actions[bot]' && c.body?.startsWith(marker))
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body })
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body })

@@ -1,0 +1,12 @@
+{
+  "id": "sample",
+  "name": "Sample",
+  "version": "1.0.0",
+  "author": "Goaldy",
+  "icon": "icon.png",
+  "provides": ["sync"],
+  "permissions": ["trades:write", "valuations:write"],
+  "requires": [],
+  "settings": [],
+  "sync": { "refreshes": ["trades", "valuations"], "minInterval": 360 }
+}

@@ -1,0 +1,6 @@
+{
+  "description": "Balances from My Provider.",
+  "settings": {
+    "token": { "label": "API token" }
+  }
+}

@@ -1,13 +1,17 @@
 name: Landing page
 
-# Publishes site/ to GitHub Pages. Settings › Pages › Source must be
-# "GitHub Actions" once; after that every push to main that touches site/
-# redeploys it.
+# Publishes site/ to GitHub Pages, with the plugin catalogue beside it: plugins.json and each
+# plugin's icon, built by scripts/build-catalogue.mjs from every plugin release. Settings › Pages ›
+# Source must be "GitHub Actions" once; after that every push to main that touches site/ or the
+# catalogue's script redeploys, and plugin-publish.yml calls this after each release. The
+# catalogue is checked against the one published now: a release whose files changed since it was
+# listed stops the deploy, and the site stays as it was.
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -16,19 +20,58 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Download every plugin release and the published catalogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/releases"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | {tag_name, published_at, body}' | jq -s . > "$RUNNER_TEMP/releases.json"
+          # Only plain folders, from git's record: a link under plugins/ stops the deploy.
+          node scripts/plugin-ids.mjs --repo . --all > "$RUNNER_TEMP/set.json"
+          if [ "$(jq '.problems | length' "$RUNNER_TEMP/set.json")" != 0 ]; then
+            jq -r '.problems[] | "::error::" + (.message | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub("::"; ": :"))' "$RUNNER_TEMP/set.json"; exit 1
+          fi
+          for id in $(jq -r '.ids[]' "$RUNNER_TEMP/set.json"); do
+            [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue
+            for tag in $(jq -r --arg id "$id" '.[].tag_name | select(startswith($id + "-"))' "$RUNNER_TEMP/releases.json"); do
+              [[ "${tag#"$id"-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || continue
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p main.js -p manifest.json -D "$RUNNER_TEMP/releases/$tag"
+            done
+          done
+          code=$(curl -sS -o "$RUNNER_TEMP/previous.json" -w '%{http_code}' "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/plugins.json" || echo 000)
+          case "$code" in
+            200) echo "checking against the published catalogue" ;;
+            404) rm -f "$RUNNER_TEMP/previous.json"; echo "no catalogue published yet" ;;
+            *) echo "::error::the published catalogue answered $code: cannot check the releases against it"; exit 1 ;;
+          esac
+      - name: Build the catalogue
+        run: |
+          set -euo pipefail
+          # Refuses to drop a plugin whose folder remains, and an empty catalogue while any plugin folder is left.
+          node scripts/build-catalogue.mjs --releases "$RUNNER_TEMP/releases" --plugins plugins --out site \
+            --meta "$RUNNER_TEMP/releases.json" --previous "$RUNNER_TEMP/previous.json" | tee "$RUNNER_TEMP/catalogue.txt"
+          # A shrink is named: each plugin that left the catalogue, its folder gone.
+          grep '^dropped: ' "$RUNNER_TEMP/catalogue.txt" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

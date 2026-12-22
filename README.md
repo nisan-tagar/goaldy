@@ -45,21 +45,24 @@ third-party identity provider.
 
 ![The Overview](site/img/overview.webp)
 
-## What is coming
+## Plugins
 
-An open plugin platform in this repository: a plugin runner, an SDK, a starter template and
-official plugins for bank feeds and valuation feeds, under MIT, so that the integrations a
-country or an institution needs can be written outside Goaldy's release cycle. No date.
-Until then, data comes in through the importer (CSV, Excel, JSON, QIF), the ingest API or by
-hand.
+Plugins bring bank and broker data in on a schedule. They run in a second container, the plugin
+host, which holds no credential for Goaldy and writes only what you approve. Off by default:
+[switch it on](docs/plugins/install.md). Every plugin listed is reviewed here before it is merged
+([review](docs/plugins/review.md)); to write one, start from [`plugins/_template`](plugins/_template)
+([authoring](docs/plugins/authoring.md)). Without plugins, data comes in through the importer
+(CSV, Excel, JSON, QIF), the ingest API or by hand.
 
 ## This repository
 
 | Path | What it is | Licence |
 |---|---|---|
-| `site/` | The landing page, published to GitHub Pages | MIT |
-| `docker-compose.yml`, `docs/` | Install and operator guides | MIT |
-| `scripts/` | The privacy scan that runs on every commit here | MIT |
+| `site/` | The landing page and the plugin catalogue, published to GitHub Pages | MIT |
+| `docker-compose.yml`, `docker-compose.browser.yml`, `browser/`, `docs/` | Install and operator guides; the browser layer for plugins | MIT |
+| `plugins/` | Plugin sources, the template and a sample; each released here as `<id>-<version>` | MIT |
+| `scripts/` | The privacy scan, the plugin checks, the catalogue and the smoke test | MIT |
+| `.claude/skills/` | Agent skills: writing and reviewing a plugin | MIT |
 | `LICENSE` | The terms the app image ships under | — |
 
 The app's source lives in a private repository. Releases are created here by its release
