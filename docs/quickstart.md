@@ -44,6 +44,21 @@ for example `v12.0.0`. To move later, pull the new tag and recreate the containe
 `docker run`, stop and remove `goaldy` and run the same command again (the volume keeps
 the ledger); with Compose, `docker compose pull && docker compose up -d`.
 
+## When a release changes the database
+
+A release that changes the database's format says so in its notes. Its first boot opens
+`/recovery` instead of the app; nothing is converted in place and nothing is deleted. The
+screen asks for a recovery token, printed to the log once:
+
+```bash
+docker compose logs goaldy | grep -A1 "Recovery token"
+```
+
+With `docker run`, read `docker logs goaldy` the same way. Choose **Keep everything** to carry
+members, settings and the whole ledger. The old file is kept beside the new one as
+`goaldy.v<old>-incompatible-<timestamp>.db`. The way back: stop the container, `mv` that file
+back to `goaldy.db` in the volume, and run the previous image tag.
+
 ## Try it without installing
 
 The read-only demo at https://goaldy-latest-1.onrender.com runs the same image with a

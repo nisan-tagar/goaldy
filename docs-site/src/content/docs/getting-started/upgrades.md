@@ -27,7 +27,13 @@ With `docker run`: stop and remove the `goaldy` container, then run the [install
 When a release changes the database's format, its first boot opens `/recovery` instead of the app. Nothing is converted in place and nothing is deleted.
 
 1. The screen names the file and both versions.
-2. Enter the recovery token. The server prints it to its log, as it prints the setup token.
+2. Enter the recovery token. The server prints it to its log once, as it prints the setup token:
+
+   ```bash
+   docker compose logs goaldy | grep -A1 "Recovery token"
+   ```
+
+   With `docker run`, read `docker logs goaldy` the same way.
 3. Choose one:
    - **Keep everything**: members, settings and the whole ledger. The usual choice.
    - **Keep members and settings**: the same without the ledger; restore a backup or import afterwards.
