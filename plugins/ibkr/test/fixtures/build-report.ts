@@ -15,6 +15,8 @@ export interface BuildOptions {
   omit?: Section[] | undefined
   /** Sections present in every statement with no rows. */
   empty?: Section[] | undefined
+  /** Cash transactions added after an account's own, by account ID (attributes as `cashTx` takes them). */
+  extraCashTransactions?: Record<string, Attrs[]> | undefined
 }
 
 type Attrs = Record<string, string>
@@ -189,7 +191,8 @@ function statement(a: Account, opts: BuildOptions): string[] {
     }))),
     ...section('OpenPositions', () => a.positions.map((p) => row('OpenPosition', p))),
     ...section('Trades', () => a.trades.map((t) => row('Trade', t))),
-    ...section('CashTransactions', () => a.cashTransactions.map((c) => row('CashTransaction', c))),
+    ...section('CashTransactions', () => [...a.cashTransactions, ...(opts.extraCashTransactions?.[a.id] ?? []).map((c) => cashTx(a.id, c))]
+      .map((c) => row('CashTransaction', c))),
     '</FlexStatement>',
   )
   return lines
