@@ -1,7 +1,8 @@
 name: Plugin publish
 
 # After a plugin pull request is merged: every plugin version on main with no release yet is built
-# from the merged source, released as `<id>-<version>` with its main.js and manifest.json, and the
+# from the merged source, released as `<id>-<version>` with its main.js, manifest.json and the
+# plugin's files (README, CHANGELOG, doc-assets pictures: flat names, scripts/release-files.mjs), and the
 # catalogue is rebuilt and deployed with the landing page (pages.yml), on every push that touches
 # plugins/, whether or not anything was released: a removed folder leaves the catalogue at once.
 # Nobody pushes a tag, uploads a file or types a checksum (docs/plugins/review.md, "After the merge").
@@ -126,16 +127,15 @@ jobs:
                 && node node_modules/@goaldy/sdk/bin/goaldy-plugin.js build . --out "$RUNNER_TEMP/build-$copy/$tag")
             done
             node scripts/plugin-check.mjs --plugin "$dir" --built "$RUNNER_TEMP/build-a/$tag" --rebuilt "$RUNNER_TEMP/build-b/$tag" --out "$RUNNER_TEMP/$id.check.json"
-            mkdir -p "$RUNNER_TEMP/out/$tag"
-            cp "$RUNNER_TEMP/build-a/$tag/main.js" "$RUNNER_TEMP/build-a/$tag/manifest.json" "$RUNNER_TEMP/out/$tag/"
+            # main.js, manifest.json and each file the built manifest lists, checked against it, with SHA256SUMS.
+            node scripts/release-files.mjs --built "$RUNNER_TEMP/build-a/$tag" --out "$RUNNER_TEMP/out/$tag"
             main=$(jq -r .build.sha256Main "$RUNNER_TEMP/$id.check.json")
             manifest=$(jq -r .build.sha256Manifest "$RUNNER_TEMP/$id.check.json")
             source=$(jq -r .treeHash "$RUNNER_TEMP/$id.check.json")
             # The notes households see: the merge commit's text, cut by characters, and the hashes
             # the reviewer compares with the pull request's check (docs/plugins/review.md).
-            node -e 'const [msg, sha, m, mf, src] = process.argv.slice(1); process.stdout.write(`${[...msg.trim()].slice(0, 1500).join("")}\n\nBuilt from ${sha}. SHA-256: main.js ${m}, manifest.json ${mf}, source folder ${src}.\n`)' \
+            node -e 'const [msg, sha, m, mf, src] = process.argv.slice(1); process.stdout.write(`${[...msg.trim()].slice(0, 1500).join("")}\n\nBuilt from ${sha}. SHA-256: main.js ${m}, manifest.json ${mf} (which lists the SHA-256 of each of the plugin\x27s files), source folder ${src}.\n`)' \
               "$message" "$GITHUB_SHA" "$main" "$manifest" "$source" > "$RUNNER_TEMP/out/$tag/notes.md"
-            (cd "$RUNNER_TEMP/out/$tag" && sha256sum main.js manifest.json > SHA256SUMS)
             echo "| \`$tag\` | \`$main\` | \`$manifest\` | \`$source\` |" >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -173,11 +173,15 @@ jobs:
             done
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
               --title "$tag" --notes-file "$d/notes.md"
-            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$d/main.js" "$d/manifest.json"
+            # Exactly the assets SHA256SUMS names: main.js, manifest.json and the plugin's files.
+            mapfile -t assets < <(awk '{ print $2 }' "$d/SHA256SUMS")
+            for a in "${assets[@]}"; do [[ "$a" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "not an asset name: $a"; exit 1; }; done
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "${assets[@]/#/$d}"
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
             mkdir -p "check/$tag"
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p main.js -p manifest.json -D "check/$tag"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" -D "check/$tag"
             (cd "check/$tag" && sha256sum -c "../../$d/SHA256SUMS")
+            [ "$(find "check/$tag" -type f | wc -l)" = "${#assets[@]}" ] || { echo "::error::$tag: the release holds other assets than the ones uploaded"; exit 1; }
             echo "released $tag"
           done
 
