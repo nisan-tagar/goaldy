@@ -1,7 +1,6 @@
 // The Goaldy documentation site: Astro Starlight, served at /goaldy/docs/ beside the landing page
 // (site/) and the plugin catalogue. pages.yml builds it into the same Pages artifact.
 import { defineConfig } from 'astro/config';
-import { createRequire } from 'node:module';
 import starlight from '@astrojs/starlight';
 import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi';
 
@@ -9,8 +8,10 @@ const REPO = 'https://github.com/nisan-tagar/goaldy';
 const BASE = '/goaldy/docs';
 
 // The API reference is generated from the OpenAPI document @goaldy/sdk ships (an exact-pinned
-// devDependency), so it describes the Goaldy release with the same version.
-const OPENAPI = createRequire(import.meta.url).resolve('@goaldy/sdk/openapi.json');
+// devDependency), so it describes the Goaldy release with the same version. scripts/generate-pages.mjs
+// writes it to src/generated/ before every build, with the app's internal wording taken out
+// (scripts/scrub-openapi.mjs).
+const OPENAPI = './src/generated/openapi.json';
 const referenceGroup = createOpenAPISidebarGroup();
 
 /** A sidebar group listing one folder, in each locale, ordered by the pages' sidebar.order. */

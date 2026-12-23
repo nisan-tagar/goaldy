@@ -17,7 +17,7 @@
     "sharp": "0.35.6"
   },
   "devDependencies": {
-    "@goaldy/sdk": "13.0.0",
+    "@goaldy/sdk": "13.1.0",
     "starlight-openapi": "0.27.2"
   }
 }

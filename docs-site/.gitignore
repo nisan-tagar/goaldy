@@ -7,3 +7,4 @@ src/content/docs/plugins/review.md
 # Written by scripts/generate-pages.mjs before every build: from @goaldy/sdk and the releases.
 src/content/docs/plugins/sdk.md
 src/content/docs/resources/changelog.md
+src/generated/

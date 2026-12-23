@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes the two pages the docs site generates before a build (both gitignored):
+// Writes what the docs site generates before a build (all gitignored):
 //
 // - plugins/sdk.md from the README of the installed @goaldy/sdk, the exact-pinned devDependency
 //   whose openapi.json the API reference is built from.
@@ -7,12 +7,15 @@
 //   release, <id>-<version>, is left out), newest first. The releases come from the JSON file
 //   named by GOALDY_RELEASES_JSON, the list pages.yml and docs-site.yml fetch with `gh api`
 //   (objects with tag_name, published_at, body). Without it the page says where the releases are.
+// - src/generated/openapi.json, the SDK's OpenAPI document with the rules of scrub-openapi.mjs
+//   applied: what the API reference and /openapi.json are built from.
 //
 //   node scripts/generate-pages.mjs
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publishable } from './scrub-openapi.mjs';
 
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RELEASES = 'https://github.com/nisan-tagar/goaldy/releases';
@@ -48,19 +51,23 @@ export function appReleases(releases) {
 }
 
 /**
- * One release's notes for the page: headings one level down, and the generated list of changes
- * kept as plain lines. Its "by @author in #N" is dropped: the numbers are the app repository's,
- * not this one's, and would link to the wrong place here. The release commit itself is left out.
+ * One release's notes for the page: headings one level down, without the list GitHub generates
+ * ("What's Changed", up to the next heading of its level or above) and its "Full Changelog" line.
+ * That list names the app repository's own pull requests, titles and numbers alike: they are not
+ * this repository's, and the written notes above them say what a household needs.
  */
 export function releaseNotes(body) {
-  return (body ?? '')
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .filter((l) => !/^\*\*Full Changelog\*\*/.test(l) && !/^[*-] chore\(release\)/.test(l))
-    .map((l) => l.replace(/^(#{1,5}) /, '#$1 ').replace(/^(#{2,6}) What's Changed\s*$/, '$1 Changes'))
-    .map((l) => l.replace(/ by @[\w-]+(\[bot\])? in (#\d+|https:\/\/\S+)\s*$/, ''))
-    .join('\n')
-    .trim();
+  const out = [];
+  let skipping = 0;
+  for (const l of (body ?? '').replace(/\r\n/g, '\n').split('\n')) {
+    const heading = /^(#{1,6}) /.exec(l);
+    if (skipping && heading && heading[1].length <= skipping) skipping = 0;
+    if (!skipping && heading && /^#{1,6} What's Changed\s*$/.test(l)) { skipping = heading[1].length; continue; }
+    // A generated line outside that list ("… by @someone in #12") is dropped the same way.
+    if (skipping || /^\*\*Full Changelog\*\*/.test(l) || / by @[\w-]+(\[bot\])? in (#\d+|https:\/\/\S+)\s*$/.test(l)) continue;
+    out.push(l.replace(/^(#{1,5}) /, '#$1 '));
+  }
+  return out.join('\n').trim();
 }
 
 export function changelogPage(releases) {
@@ -83,7 +90,9 @@ export function changelogPage(releases) {
   const out = [...front, `Every app release, newest first, from [Releases](${RELEASES}). Plugins have releases of their own there, under their own tags.`, ''];
   for (const r of app) {
     const date = (r.published_at ?? '').slice(0, 10);
-    out.push(`## ${r.tag_name}`, '', `Released ${date}. [Release page](${RELEASES}/tag/${r.tag_name}).`, '', releaseNotes(r.body), '');
+    const notes = releaseNotes(r.body);
+    out.push(`## ${r.tag_name}`, '', `Released ${date}. [Release page](${RELEASES}/tag/${r.tag_name}).`, '');
+    if (notes) out.push(notes, '');
   }
   return out.join('\n');
 }
@@ -102,6 +111,14 @@ function main() {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   write('plugins/sdk.md', sdkPage(readme, pkg.version));
+
+  const api = JSON.parse(readFileSync(require.resolve('@goaldy/sdk/openapi.json'), 'utf8'));
+  const { doc, changes, unused } = publishable(api);
+  const out = join(SITE, 'src/generated/openapi.json');
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
+  console.log(`generated src/generated/openapi.json (${changes.length} description(s) rewritten)`);
+  for (const r of unused) console.log(`scrub-openapi: the rule for "${r.find}" found nothing: it can go`);
 
   const path = process.env.GOALDY_RELEASES_JSON;
   let releases = null;

@@ -1,5 +1,6 @@
-// The OpenAPI document the reference is built from, served as /goaldy/docs/openapi.json.
-import doc from '@goaldy/sdk/openapi.json';
+// The OpenAPI document the reference is built from, served as /goaldy/docs/openapi.json: the SDK's,
+// with the internal wording scripts/scrub-openapi.mjs takes out.
+import doc from '../generated/openapi.json';
 
 export const prerender = true;
 

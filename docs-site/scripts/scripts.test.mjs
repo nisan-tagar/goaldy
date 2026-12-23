@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { rewriteHref, toPage } from './sync-public-docs.mjs';
 import { checkPage, fencedLines, sourceLines, sourcesOf } from './check-commands.mjs';
 import { appReleases, changelogPage, releaseNotes, sdkPage } from './generate-pages.mjs';
+import { findForbidden, publishable, scrub, RULES } from './scrub-openapi.mjs';
 import { checkSite, linksIn } from './check-links.mjs';
 
 const file = { isDirectory: () => false };
@@ -111,11 +112,11 @@ test('the changelog lists app releases only, newest version first, without the a
     { tag_name: 'v9.10.0', published_at: '2026-01-01T00:00:00Z', body: '' },
   ];
   assert.deepEqual(appReleases(releases).map((r) => r.tag_name), ['v13.0.0', 'v12.1.0', 'v9.10.0']);
-  assert.equal(releaseNotes(releases[0].body), '### Changes\n* Review rows open the inspector');
+  assert.equal(releaseNotes(releases[0].body), '');
   const page = changelogPage(releases);
   assert.ok(page.indexOf('## v13.0.0') < page.indexOf('## v12.1.0'));
   assert.match(page, /### Upgrading to v13\.0\.0/);
-  assert.doesNotMatch(page, /example-broker|#184|@someone/);
+  assert.doesNotMatch(page, /example-broker|#184|@someone|What's Changed|inspector/);
   assert.match(changelogPage(null), /Releases/);
 });
 
@@ -125,4 +126,46 @@ test('the SDK page is the README with its title replaced', () => {
   assert.match(page, /sources: \[generated:@goaldy\/sdk@13\.0\.0\]/);
   assert.match(page, /Everything\./);
   assert.doesNotMatch(page, /^# @goaldy/m);
+});
+
+test('release notes keep what is written and drop the generated list, to the next heading', () => {
+  const body = "```bash\ndocker pull x\n```\n\n## Upgrading\n\n- Nothing to do.\n\n## What's Changed\n* Plugins: stage 3 part 1 by @someone in #205\n### Under it\n* more\n## New\n\n- **A page.**\n\n**Full Changelog**: https://example.com\n";
+  const notes = releaseNotes(body);
+  assert.equal(notes, "```bash\ndocker pull x\n```\n\n### Upgrading\n\n- Nothing to do.\n\n### New\n\n- **A page.**");
+  assert.equal(releaseNotes('* A stray line by @someone in #12\nKept.'), 'Kept.');
+});
+
+test('the OpenAPI rules rewrite the internal wording, and what is left is refused', () => {
+  const doc = {
+    info: { title: 'Goaldy API', description: 'Fine.' },
+    paths: { '/a': { get: {
+      summary: 'Counts',
+      description: 'The counts of the review classification (`classifyUnreconciled`), with no rows.',
+      parameters: [{ name: 'pairId', schema: { type: 'string', description: 'transfer_pairs.id' } }],
+    } } },
+    components: { schemas: { C: { properties: { cards: { description: 'Answer cards (AnswerCard in @goaldy/schema/ai-assistant)' } } } } },
+  };
+  assert.equal(findForbidden(doc).length, 2);
+  const { doc: out, changes, unused } = scrub(doc);
+  assert.equal(out.paths['/a'].get.description, 'The counts of the review classification, with no rows.');
+  assert.equal(out.paths['/a'].get.parameters[0].schema.description, "The transfer's id");
+  assert.equal(out.components.schemas.C.properties.cards.description, 'Answer cards');
+  assert.equal(changes.length, 3);
+  assert.ok(unused.length > 0 && unused.length < RULES.length);
+  assert.equal(doc.paths['/a'].get.description.includes('classifyUnreconciled'), true, 'the input is not changed');
+  assert.deepEqual(findForbidden(out), []);
+  for (const text of ['See docs/areas/platform/api.md.', 'From lib/server/fx.ts', 'Fixed in #212.', 'TODO: later', 'Built in stage 3', 'Calls computeIt() first', 'Waits NEXT_HOLD_MS', 'Types in @goaldy/schema']) {
+    assert.throws(() => publishable({ info: { description: text } }), /internal wording/, text);
+  }
+  for (const text of ['Without `apiKey` (allowed only with `model`)', '409 when MFA_ENCRYPTION_KEY is unset', 'Goaldy 13.1 (#)', 'A plan item']) {
+    assert.doesNotThrow(() => publishable({ info: { description: text } }), text);
+  }
+});
+
+test('the SDK document the site is built from has no internal wording once the rules ran', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const { readFileSync } = await import('node:fs');
+  const api = JSON.parse(readFileSync(require.resolve('@goaldy/sdk/openapi.json', { paths: [new URL('..', import.meta.url).pathname] }), 'utf8'));
+  assert.doesNotThrow(() => publishable(api));
 });

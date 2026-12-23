@@ -2,7 +2,7 @@
 // Starlight's banner, and on every API reference page a line naming the Goaldy release the
 // reference describes, read from the OpenAPI document's own info.version.
 import Default from '@astrojs/starlight/components/Banner.astro';
-import doc from '@goaldy/sdk/openapi.json';
+import doc from '../generated/openapi.json';
 import { isReference } from '../routeData';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
