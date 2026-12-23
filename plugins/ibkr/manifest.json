@@ -1,7 +1,7 @@
 {
   "id": "ibkr",
   "name": "Interactive Brokers",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Goaldy",
   "keywords": ["ibkr", "broker", "brokerage", "stocks", "etf", "dividends", "flex"],
   "icon": "icon.png",
