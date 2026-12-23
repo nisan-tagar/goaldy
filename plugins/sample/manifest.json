@@ -1,7 +1,7 @@
 {
   "id": "sample",
   "name": "Sample",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Goaldy",
   "icon": "icon.png",
   "provides": ["sync"],

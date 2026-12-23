@@ -42,6 +42,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
+      - name: Install the base branch's checks' one dependency, @goaldy/sdk, from their lockfile
+        run: |
+          set -euo pipefail
+          # The check holds a plugin's files to the SDK's own rules (scripts/lib/plugin-files.mjs).
+          # A base branch from before that has no scripts/package.json and needs nothing.
+          if [ -f trusted/scripts/package.json ]; then
+            (cd trusted/scripts && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/)
+          fi
 
       - name: Which plugins changed
         id: which
@@ -150,7 +158,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
       - name: The scripts' own tests
-        run: node --test scripts/*.test.mjs
+        run: |
+          set -euo pipefail
+          (cd scripts && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/)
+          node --test scripts/*.test.mjs
       - name: Each plugin's tests
         env:
           PLUGINS: ${{ needs.inspect.outputs.plugins || '[]' }}

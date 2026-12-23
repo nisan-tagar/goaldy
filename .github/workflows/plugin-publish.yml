@@ -100,6 +100,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
+      - name: Install the checks' one dependency, @goaldy/sdk, from their lockfile
+        run: (cd scripts && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/)
       - name: Check and build each new version twice
         env:
           VERSIONS: ${{ needs.plan.outputs.versions }}

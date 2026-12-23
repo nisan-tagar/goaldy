@@ -9,7 +9,7 @@
 
 export const LIMITS = {
   plugins: 1000, findings: 2000, folder: 80, id: 80, version: 80, check: 40, message: 1000, file: 300,
-  head: 64, hash: 64, list: 5000, item: 300, otherPaths: 500, hits: 200, module: 300,
+  head: 64, hash: 64, list: 5000, item: 300, otherPaths: 500, hits: 200, module: 300, files: 200,
 }
 export const LEVELS = ['error', 'warning', 'info']
 export const STATUSES = ['new', 'changed', 'unchanged', 'removed']
@@ -36,6 +36,10 @@ export function pluginReportProblem(p) {
     if (d !== undefined && (!strList(d.added) || !strList(d.removed))) return `diff.${k}`
   }
   if (p.dependencies !== undefined && !strList(p.dependencies)) return 'dependencies'
+  if (p.files !== undefined) {
+    if (!Array.isArray(p.files) || p.files.length > LIMITS.files) return 'files'
+    if (!p.files.every((f) => isStr(f?.path, LIMITS.file) && Number.isInteger(f.bytes) && optStr(f.sha256, LIMITS.hash))) return 'a file'
+  }
   const b = p.build
   if (b !== undefined && b !== null) {
     if (typeof b !== 'object' || !optStr(b.sha256Main, LIMITS.hash) || !optStr(b.sha256Manifest, LIMITS.hash) || !optStr(b.minAppVersion, LIMITS.version)) return 'build'
@@ -92,6 +96,10 @@ export function fitPluginReport(r) {
     if (d) { d.added = list(d.added); d.removed = list(d.removed) }
   }
   if (r.dependencies !== undefined) r.dependencies = list(r.dependencies)
+  if (Array.isArray(r.files)) {
+    if (r.files.length > LIMITS.files) { r.files = r.files.slice(0, LIMITS.files); cut = true }
+    for (const f of r.files) f.path = str(String(f.path), LIMITS.file)
+  }
   if (r.build && typeof r.build === 'object') r.build.minAppVersion = str(r.build.minAppVersion, LIMITS.version)
   if (r.bundle && typeof r.bundle === 'object') {
     r.bundle.packages = list(r.bundle.packages)

@@ -9,6 +9,6 @@
     "build": "goaldy-plugin build"
   },
   "devDependencies": {
-    "@goaldy/sdk": "13.0.0"
+    "@goaldy/sdk": "13.1.0"
   }
 }

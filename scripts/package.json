@@ -1,0 +1,10 @@
+{
+  "name": "goaldy-public-scripts",
+  "private": true,
+  "license": "MIT",
+  "description": "The plugin check and the catalogue build call @goaldy/sdk's own rules: one exact version, from npm.",
+  "engines": { "node": ">=22.18" },
+  "dependencies": {
+    "@goaldy/sdk": "13.1.0"
+  }
+}
