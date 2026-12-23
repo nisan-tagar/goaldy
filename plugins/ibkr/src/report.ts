@@ -341,7 +341,7 @@ export function parseReport(xml: string): FlexReport {
   try {
     doc = parser.parse(xml)
   } catch {
-    return fail('not_xml')
+    return fail('not_a_report')
   }
   const root = isElement(doc) ? doc.FlexQueryResponse : undefined
   if (!isElement(root)) return fail('not_a_report')

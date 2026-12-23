@@ -116,6 +116,11 @@ test('an unknown error code is provider-down and names the code', async () => {
   await assert.rejects(fetchReport(options(fakeFetch([failed(1999, 'Something new.')]).fetch)), (e) => kind('provider-down')(e) && /1999/.test(errorText(e)))
 })
 
+test('an error code is passed as text, never as a number Goaldy would format ("1,015")', async () => {
+  await assert.rejects(fetchReport(options(fakeFetch([failed(1015, 'Token is invalid.')]).fetch)),
+    (e) => e instanceof PluginError && e.values?.code === '1015' && errorText(e) === 'Interactive Brokers refused the request (1015: Token is invalid.).')
+})
+
 test('no thrown message holds the token', async () => {
   const echo = `Token ${TOKEN} is invalid.`
   const cases: Reply[][] = [

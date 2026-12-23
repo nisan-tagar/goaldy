@@ -66,15 +66,22 @@ test('reviewer round 2 probe: one cancelled trade among four is taken back; the 
   // Two of four is over max(1, 0.8): kept, each named.
   const two = planCorrections(prev, [four[0]!, four[3]!], { from: '2026-11-22', to: '2026-12-21' })
   assert.deepEqual(two.remove, [])
-  assert.match(text(two.warnings[0]!), /2 trades Goaldy holds: ACME 2026-12-12 \(2\); ACME 2026-12-14 \(3\)\. Nothing was taken back/)
+  assert.deepEqual(two.warnings.map((w) => text(w)), [
+    'The report no longer shows 2 trades Goaldy holds, named next. Nothing was taken back: if the broker cancelled them, remove them in Goaldy.',
+    'Not in the report: ACME on 2026-12-12 (2).',
+    'Not in the report: ACME on 2026-12-14 (3).',
+  ])
+  // Each row is its own warning, its date a value of its own, exactly YYYY-MM-DD.
+  assert.deepEqual(two.warnings[1], { key: 'gone_row', values: { symbol: 'ACME', date: '2026-12-12', id: '2' } })
 })
 
 test('rows not taken back are each named, five at most, then how many more', () => {
   const many = Array.from({ length: 40 }, (_, i) => trade(`${200 + i}`, '2026-11-20'))
   const c = planCorrections(planCorrections({}, many, window).next, many.slice(7), window)
   assert.deepEqual(c.remove, [])
-  assert.equal((text(c.warnings[0]!).match(/ACME 2026-11-20/g) ?? []).length, 5)
-  assert.match(text(c.warnings[0]!), /\(204\); and 2 more\. Nothing was taken back/)
+  const told = c.warnings.map((w) => text(w))
+  assert.match(told[0]!, /^The report no longer shows 7 trades Goaldy holds/)
+  assert.deepEqual(told.slice(1), [200, 201, 202, 203, 204].map((id) => `Not in the report: ACME on 2026-11-20 (${id}).`).concat('And 2 more trades not in the report.'))
 })
 
 test('reviewer probe 1: a Trades section yielding no row takes nothing back', () => {
@@ -89,7 +96,8 @@ test('nothing is taken back on the window\'s first three days', () => {
   const prev = planCorrections({}, [...ten(), trade('9', '2026-11-03')], window).next
   const c = planCorrections(prev, ten(), window)
   assert.deepEqual(c.remove, [])
-  assert.match(text(c.warnings[0]!), /no longer shows 1 trade /)
+  assert.match(text(c.warnings[0]!), /no longer shows 1 trade Goaldy holds, named next/)
+  assert.equal(text(c.warnings[1]!), 'Not in the report: ACME on 2026-11-03 (9).')
   assert.ok(c.next['9'])
 })
 
@@ -108,7 +116,10 @@ test('a dividend missing is judged among dividends, not trades', () => {
   const prev = planCorrections({}, [...ten(), div('d1', '2026-11-20')], window).next
   const c = planCorrections(prev, ten(), window)
   assert.deepEqual(c.remove, [])
-  assert.match(text(c.warnings[0]!), /1 dividend Goaldy holds: ACME 2026-11-20 \(d1\)\./)
+  assert.deepEqual(c.warnings.map((w) => text(w)), [
+    'The report no longer shows 1 dividend Goaldy holds, named next. Nothing was taken back: if the broker cancelled it, remove it in Goaldy.',
+    'Not in the report: ACME on 2026-11-20 (d1).',
+  ])
 })
 
 test('a written trade outside the report\'s window is left alone', () => {
@@ -165,14 +176,14 @@ test('reviewer probe 2: a reversal and its replacement across a moving window le
   const ledger = new Map<string, number>()
   const warnings: string[] = []
   for (const s of [statement('2026-10-22', '2026-11-20', [orig, rev, rep]), statement('2026-11-02', '2026-12-01', [rev, rep])]) {
-    const c = planCorrections(written, dividendsFor(s, '2026-01-01').dividends, { from: s.from, to: s.to })
+    const c = planCorrections(written, dividendsFor(s, '2026-01-01').dividends, { from: s.from, to: s.to, currency: 'USD' })
     for (const r of c.remove) ledger.delete(r.externalId)
     for (const t of c.write) ledger.set(t.externalId, t.request.amount!)
     warnings.push(...c.warnings.map((w) => text(w)))
     written = c.next
   }
   assert.deepEqual([...ledger], [['div-A1', 12]])
-  assert.match(warnings.join(' '), /Dividend of XYZ on 2026-11-01 \(div-A1\), logged as 12: .*holds only part of it.*the logged amount may be out of date/)
+  assert.match(warnings.join(' '), /Dividend of XYZ on 2026-11-01 \(div-A1\), logged as 12.00 USD: .*holds only part of it.*the logged amount may be out of date/)
 })
 
 test('a dividend straddling two backfill spans is written once', () => {

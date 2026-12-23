@@ -19,6 +19,8 @@ export interface BuildOptions {
   extraCashTransactions?: Record<string, Attrs[]> | undefined
   /** The statements' first and last day (`yyyyMMdd`), as a request with a date range gets them. */
   period?: { from: string; to: string } | undefined
+  /** Positions added after an account's own, by account ID: attributes over an invented stock's. */
+  extraPositions?: Record<string, Attrs[]> | undefined
   /** Only these accounts' statements, in this order. */
   accounts?: string[] | undefined
 }
@@ -201,7 +203,9 @@ function statement(a: Account, opts: BuildOptions): string[] {
     ...section('CashReport', () => a.cash.map(([currency, cents]) => row('CashReportCurrency', {
       accountId: a.id, currency, levelOfDetail: currency === 'BASE_SUMMARY' ? 'BaseCurrency' : 'Currency', endingCash: money(cents),
     }))),
-    ...section('OpenPositions', () => a.positions.map((p) => row('OpenPosition', p))),
+    ...section('OpenPositions', () => [...a.positions, ...(opts.extraPositions?.[a.id] ?? []).map((p) => ({
+      ...position(a.id, 'ACME', { position: '1', markPrice: '1', positionValue: '1', costBasisMoney: '1' }), ...p,
+    }))].map((p) => row('OpenPosition', p))),
     ...section('Trades', () => a.trades.map((t) => row('Trade', t))),
     ...section('CashTransactions', () => [...a.cashTransactions, ...(opts.extraCashTransactions?.[a.id] ?? []).map((c) => cashTx(a.id, c))]
       .map((c) => row('CashTransaction', c))),

@@ -11,6 +11,7 @@ The first release.
   next sync when the history is long. Later syncs fetch the query's own period.
 - A recent trade or dividend the broker changes is replaced; one it no longer reports is taken back
   only when that is safe, and otherwise named in a warning.
-- Options, bonds, futures, crypto, short positions, interest and fees are left out with a warning.
+- Options, bonds, futures, crypto, short positions and short sales are left out with a warning.
+  Interest, fees, splits and share transfers are not synced, without a warning.
 - The setup steps, each setting's help and every warning and error in English and Hebrew; each
   warning names the symbol, date and ID it is about.

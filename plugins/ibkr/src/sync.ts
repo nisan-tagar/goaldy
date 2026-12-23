@@ -132,9 +132,7 @@ export function requireSections(report: FlexReport, links: JobAccount[]): void {
   }
   if (lacking.size === 0) return
   const names = [...lacking].map((m) => SECTION_NAMES[m])
-  throw names.length === 1
-    ? new PluginError('plugin-error', 'section_missing', { section: names[0]! })
-    : new PluginError('plugin-error', 'sections_missing', { sections: names.join(', ') })
+  throw new PluginError('plugin-error', 'sections_missing', { sections: names.join(', ') })
 }
 
 type Counts = Record<string, number>
@@ -170,7 +168,9 @@ interface RefusalKeys { plain: string; said: string }
 function refusal(keys: RefusalKeys, e: ApiError, values: Record<string, string | number> = {}): Msg {
   const body = e.body
   const said = (isRecord(body) && typeof body.error === 'string' ? body.error : typeof body === 'string' ? body : '').trim().slice(0, 200)
-  return said ? msg(keys.said, { ...values, status: e.status, said }) : msg(keys.plain, { ...values, status: e.status })
+  // A status is a code, not a quantity: text, so Goaldy never formats it as a number.
+  const status = String(e.status)
+  return said ? msg(keys.said, { ...values, status, said }) : msg(keys.plain, { ...values, status })
 }
 
 const REFUSED: RefusalKeys = { plain: 'goaldy_refused', said: 'goaldy_refused_said' }
@@ -197,7 +197,12 @@ const label = (t: PlannedTrade) => ({ symbol: t.symbol || '-', date: t.date, id:
 interface Run {
   link: JobAccount
   counts: Counts
-  /** Given to `ctx.warn` on the account once the job is done, each once and at most 50. */
+  /**
+   * Why the account failed or syncs only in part: given to `ctx.warn` first, so the 50-warning cap
+   * never hides them behind the warnings about single rows.
+   */
+  problems: Msg[]
+  /** Given to `ctx.warn` on the account after its problems, each once and at most 50 in all. */
   warnings: Msg[]
   error?: JobError | undefined
   /** The working state; saved only when the account does not fail. */
@@ -216,10 +221,10 @@ function failed(ctx: SyncContext, run: Run, e: unknown): void {
   if (ctx.signal.aborted) throw e
   // A write failing after a stall is the account's failure: its saved state stays as it was.
   run.stalled = false
-  if (isApiError(e)) { run.error = 'plugin-error'; run.warnings.push(refusal(REFUSED, e)); return }
-  if (e instanceof PluginError) { run.error = e.kind; run.warnings.push(msg(e.message, e.values)); return }
+  if (isApiError(e)) { run.error = 'plugin-error'; run.problems.push(refusal(REFUSED, e)); return }
+  if (e instanceof PluginError) { run.error = e.kind; run.problems.push(msg(e.message, e.values)); return }
   run.error = 'plugin-error'
-  run.warnings.push(msg('goaldy_unreachable', { reason: reasonOf(e) }))
+  run.problems.push(msg('goaldy_unreachable', { reason: reasonOf(e) }))
 }
 
 /** Writes the account's statement from the current report and learns the Goaldy account's currency. */
@@ -234,7 +239,7 @@ async function writeStatement(ctx: SyncContext, run: Run, st: FlexStatement): Pr
   let currency: string | null = null
   if (answer.beforeHistory === 1) {
     add(counts, 'before_history')
-    warnings.push(msg('statement_before_history', { date: st.to, from: link.historyFrom }))
+    run.problems.push(msg('statement_before_history', { date: st.to, from: link.historyFrom }))
   } else {
     const result = answer as StatementResult
     currency = result.currency
@@ -243,7 +248,7 @@ async function writeStatement(ctx: SyncContext, run: Run, st: FlexStatement): Pr
   }
   run.sameCurrency = currency === base
   if (currency !== null && !run.sameCurrency && (on(link, 'trades') || on(link, 'valueHistory'))) {
-    warnings.push(msg('currency_mismatch', { currency, base }))
+    run.problems.push(msg('currency_mismatch', { currency, base }))
   }
 }
 
@@ -254,7 +259,7 @@ async function writeTrades(ctx: SyncContext, run: Run, st: FlexStatement, from: 
   const dividends = dividendsFor(st, from)
   warnings.push(...trades.warnings, ...dividends.warnings)
   const prev = run.state.w
-  const c = planCorrections(prev, [...trades.trades, ...dividends.dividends], { from: st.from > from ? st.from : from, to: st.to })
+  const c = planCorrections(prev, [...trades.trades, ...dividends.dividends], { from: st.from > from ? st.from : from, to: st.to, currency: run.base ?? undefined })
   warnings.push(...c.warnings)
   const next: Record<string, Entry> = { ...c.next }
   const changed = new Set<string>(), notFound = new Set<string>(), stuck = new Set<string>()
@@ -389,7 +394,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   const runs: Run[] = []
   for (const link of ctx.accounts) {
     const kept = saved.accounts[link.externalId]
-    const run: Run = { link, counts: {}, warnings: [], state: kept ? { ...kept, w: { ...kept.w } } : { h: link.historyFrom, w: {} }, base: null, sameCurrency: false }
+    const run: Run = { link, counts: {}, problems: [], warnings: [], state: kept ? { ...kept, w: { ...kept.w } } : { h: link.historyFrom, w: {} }, base: null, sameCurrency: false }
     runs.push(run)
     const st = current.statements.find((s) => s.accountId === link.externalId)
     const start = backfillFrom(kept, link, st?.from)
@@ -401,7 +406,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
     }
     if (st === undefined) {
       run.error = 'plugin-error'
-      run.warnings.push(msg('account_not_in_report', { account: link.externalId }))
+      run.problems.push(msg('account_not_in_report', { account: link.externalId }))
       continue
     }
     try { await writeStatement(ctx, run, st) } catch (e) { failed(ctx, run, e) }
@@ -431,7 +436,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
         for (const run of due) {
           run.error = kind
           run.stalled = true
-          run.warnings.push(msg('span_not_fetched', { from: range.from, to: range.to, next: run.state.n! }), why)
+          run.problems.push(msg('span_not_fetched', { from: range.from, to: range.to, next: run.state.n! }), why)
         }
         paused = range.from
         break
@@ -466,7 +471,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   const kept = runs.filter((r) => r.error === undefined || r.stalled)
   if (runs.length > 0 && kept.length === 0) {
     const firstRun = runs[0]!
-    const last = firstRun.warnings.at(-1) ?? msg('no_account_synced')
+    const last = firstRun.problems.at(-1) ?? firstRun.warnings.at(-1) ?? msg('no_account_synced')
     throw new PluginError(firstRun.error!, last.key, last.values)
   }
 
@@ -480,7 +485,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   const dropped = fitState(next)
 
   // Each account's warnings by key, in the household's language; none is left in `warnings`.
-  for (const r of runs) for (const w of capped(r.warnings)) ctx.warn(w.key, w.values, { account: r.link.externalId })
+  for (const r of runs) for (const w of capped([...r.problems, ...r.warnings])) ctx.warn(w.key, w.values, { account: r.link.externalId })
   const perAccount: AccountOutcome[] = runs.map((r) => ({
     externalId: r.link.externalId, counts: r.counts, warnings: [], ...(r.error ? { error: r.error } : {}),
   }))

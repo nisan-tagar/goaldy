@@ -122,15 +122,6 @@ function readAnswer(xml: string): ServiceAnswer | null {
   return { status: text('Status'), code, message: text('ErrorMessage'), referenceCode: text('ReferenceCode') }
 }
 
-/** The two requests of a report: SendRequest (the report request) and GetStatement (the report). */
-type Step = 'request' | 'report'
-
-/** The message keys for each request's failures (`locales/<tag>.json`, `messages`). */
-const STEP: Record<Step, { refused: string; refusedSaid: string; unreachable: string }> = {
-  request: { refused: 'flex_refused_request', refusedSaid: 'flex_refused_request_said', unreachable: 'flex_unreachable_request' },
-  report: { refused: 'flex_refused_report', refusedSaid: 'flex_refused_report_said', unreachable: 'flex_unreachable_report' },
-}
-
 const yyyymmdd = (iso: string): string => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) throw new PluginError('plugin-error', 'not_a_day', { value: iso.slice(0, 20) })
   return iso.replaceAll('-', '')
@@ -148,14 +139,15 @@ export async function fetchReport(opts: FetchReportOptions): Promise<string> {
 
   /** The service's own text, safe to show: the token removed, kept to one short line. */
   const safe = (text: string) => (token === '' ? text : text.split(token).join('[token]')).replace(/\s+/g, ' ').trim().slice(0, 200)
-  const refused = (step: Step, a: ServiceAnswer): PluginError => {
+  const refused = (a: ServiceAnswer): PluginError => {
     const kind = a.code === null ? 'provider-down' : ERRORS[a.code] ?? 'provider-down'
-    const code = a.code === null ? safe(a.status) || '?' : a.code
+    // A code is text, not a quantity: Goaldy formats a number by locale ("1,015").
+    const code = a.code === null ? safe(a.status) || '?' : String(a.code)
     const said = safe(a.message)
-    return said ? new PluginError(kind, STEP[step].refusedSaid, { code, said }) : new PluginError(kind, STEP[step].refused, { code })
+    return said ? new PluginError(kind, 'flex_refused_said', { code, said }) : new PluginError(kind, 'flex_refused', { code })
   }
 
-  const ask = async (step: Step, path: string, params: Record<string, string>): Promise<{ body: string; status: number }> => {
+  const ask = async (path: string, params: Record<string, string>): Promise<{ body: string; status: number }> => {
     signal.throwIfAborted()
     await pace(signal)
     const url = `${SERVICE}/${path}?${new URLSearchParams({ t: token, ...params, v: '3' })}`
@@ -166,25 +158,25 @@ export async function fetchReport(opts: FetchReportOptions): Promise<string> {
       body = await res.text()
     } catch {
       signal.throwIfAborted()
-      throw new PluginError('provider-down', STEP[step].unreachable)
+      throw new PluginError('provider-down', 'flex_unreachable')
     }
     return { body, status: res.status }
   }
 
   const range = opts.from !== undefined && opts.to !== undefined ? { fd: yyyymmdd(opts.from), td: yyyymmdd(opts.to) } : {}
-  const sent = await ask('request', 'SendRequest', { q: queryId, ...range })
+  const sent = await ask('SendRequest', { q: queryId, ...range })
   const request = readAnswer(sent.body)
-  if (!request) throw new PluginError('provider-down', 'flex_request_unreadable', { status: sent.status })
-  if (request.status !== 'Success') throw refused('request', request)
+  if (!request) throw new PluginError('provider-down', 'flex_request_unreadable', { status: String(sent.status) })
+  if (request.status !== 'Success') throw refused(request)
   if (!/^\d+$/.test(request.referenceCode)) throw new PluginError('provider-down', 'flex_no_reference_code')
 
   for (let attempt = 0; ; attempt++) {
     await wait(WAITS[Math.min(attempt, WAITS.length - 1)]!, signal)
-    const got = await ask('report', 'GetStatement', { q: request.referenceCode })
+    const got = await ask('GetStatement', { q: request.referenceCode })
     if (rootName(got.body) === 'FlexQueryResponse') return got.body
     const answer = readAnswer(got.body)
-    if (!answer) throw new PluginError('provider-down', 'flex_report_unreadable', { status: got.status })
+    if (!answer) throw new PluginError('provider-down', 'flex_report_unreadable', { status: String(got.status) })
     if (answer.code === NOT_READY) continue
-    throw refused('report', answer)
+    throw refused(answer)
   }
 }

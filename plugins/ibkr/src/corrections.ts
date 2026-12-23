@@ -14,6 +14,8 @@
  */
 import type { PlannedTrade } from './fingerprint.ts'
 import { msg, type Msg } from './messages.ts'
+import { amountText } from './money.ts'
+import { exact } from './report.ts'
 
 /** How many days before a report's last day the state remembers. */
 export const KEEP_DAYS = 45
@@ -39,6 +41,8 @@ export type Written = Record<string, Entry>
 export interface Window {
   from: string
   to: string
+  /** The base currency, which a dividend's logged amount is in; a warning shows the amount only with it. */
+  currency?: string | undefined
 }
 
 export interface Removal {
@@ -68,11 +72,16 @@ export function addDays(date: string, days: number): string {
 }
 
 export const kindOf = (t: PlannedTrade): RowKind => (t.request.kind === 'dividend' ? 'd' : 't')
-/** The message keys for rows the report no longer shows, and for a change too old to correct, by kind. */
+/**
+ * The message keys for rows the report no longer shows (a header for one or many, then one
+ * `gone_row` per row named, then how many more), and for a change too old to correct, by kind.
+ */
 const GONE_KEPT: Record<RowKind, { one: string; many: string; more: string }> = {
-  t: { one: 'gone_trade_kept', many: 'gone_trades_kept', more: 'gone_trades_kept_more' },
-  d: { one: 'gone_dividend_kept', many: 'gone_dividends_kept', more: 'gone_dividends_kept_more' },
+  t: { one: 'gone_trade_kept', many: 'gone_trades_kept', more: 'gone_trades_more' },
+  d: { one: 'gone_dividend_kept', many: 'gone_dividends_kept', more: 'gone_dividends_more' },
 }
+/** The most rows a warning names one by one; the rest are counted. */
+export const GONE_NAMED = 5
 const CHANGED_TOO_OLD: Record<RowKind, string> = { t: 'changed_too_old_trade', d: 'changed_too_old_dividend' }
 
 /** What the state remembers of a planned row. */
@@ -88,24 +97,17 @@ export function rowValues(id: string, e: Entry): { symbol: string; date: string;
   return { symbol: e[3] || '-', date: e[0], id }
 }
 
-/** The longest a message value may be. */
-const VALUE_MAX = 200
-
 /**
- * Rows for a list in a message, "ACME 2026-11-03 (9000000101); …": at most five, and only as many
- * as fit in one value; `more` counts the rest.
+ * The warnings for rows of one kind the report no longer shows and that were kept: a header, one
+ * warning a row (its symbol, date and ID each a value of its own) for at most GONE_NAMED, then how
+ * many more.
  */
-export function listed(rows: [string, Entry][]): { rows: string; more: number } {
-  let text = ''
-  let named = 0
-  for (const [id, e] of rows.slice(0, 5)) {
-    const v = rowValues(id, e)
-    const next = `${text}${named > 0 ? '; ' : ''}${v.symbol} ${v.date} (${v.id})`
-    if (named > 0 && next.length > VALUE_MAX) break
-    text = next.slice(0, VALUE_MAX)
-    named++
-  }
-  return { rows: text, more: rows.length - named }
+export function goneKept(kind: RowKind, rows: [string, Entry][]): Msg[] {
+  const keys = GONE_KEPT[kind]
+  const out = [rows.length === 1 ? msg(keys.one) : msg(keys.many, { count: rows.length })]
+  for (const [id, e] of rows.slice(0, GONE_NAMED)) out.push(msg('gone_row', rowValues(id, e)))
+  if (rows.length > GONE_NAMED) out.push(msg(keys.more, { more: rows.length - GONE_NAMED }))
+  return out
 }
 
 /**
@@ -140,11 +142,7 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
       // The caller says "taken back" once the delete succeeded.
       for (const [id, e] of gone) remove.push({ externalId: id, date: e[0], why: 'gone', kind: e[2], symbol: e[3] })
     } else {
-      const { rows, more } = listed(gone)
-      const keys = GONE_KEPT[kind]
-      warnings.push(gone.length === 1 ? msg(keys.one, { rows })
-        : more > 0 ? msg(keys.more, { count: gone.length, rows, more })
-        : msg(keys.many, { count: gone.length, rows }))
+      warnings.push(...goneKept(kind, gone))
     }
   }
   const taken = new Set(remove.map((r) => r.externalId))
@@ -160,7 +158,8 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
     } else if (old[0] < window.from) {
       const row = { ...rowValues(t.externalId, old), from: window.from }
       warnings.push(old[2] === 't' ? msg('partial_trade', row)
-        : old[4] !== undefined ? msg('partial_dividend', { ...row, amount: old[4] })
+        : old[4] !== undefined && window.currency !== undefined
+          ? msg('partial_dividend', { ...row, amount: amountText(exact(String(old[4])), window.currency), currency: window.currency })
         : msg('partial_dividend_no_amount', row))
       next[t.externalId] = old
     } else if (t.date < keepFrom) {

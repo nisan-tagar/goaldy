@@ -201,7 +201,8 @@ test('a 5xx is the account\'s error; the other account syncs and the failed one 
   const kept = { v: 2, accounts: { U0000002: { h: '2026-11-01', n: '2026-11-01', w: {} } } }
   const out = await s.provider.sync({ ...ctx, state: kept })
   assert.equal(of(out, 'U0000002').error, 'plugin-error')
-  assert.match(of(out, 'U0000002').warnings.at(-1)!, /Goaldy refused a write \(HTTP 503\): busy/)
+  // Why it failed comes first: the cap never hides it.
+  assert.match(of(out, 'U0000002').warnings[0]!, /Goaldy refused a write \(HTTP 503\): busy/)
   assert.equal(of(out, 'U0000001').error, undefined)
   assert.deepEqual(stateOf(out).accounts.U0000002, kept.accounts.U0000002)
   assert.match(out.message!, /1 of 2 linked accounts did not sync/)
@@ -357,7 +358,7 @@ test('a state over its cap forgets the oldest remembered rows first, and says so
   assert.ok(gone.at(-1)! <= left[0]!, 'the oldest went first')
   const s = service()
   const out = await s.provider.sync(context([LINKS[0]!], { state: { v: 2, accounts: { U0000009: { h: '2026-01-01', w } } } }))
-  assert.match(out.message!, /The saved state was full: the \d+ oldest remembered trades were forgotten/)
+  assert.match(out.message!, /The saved state was full: the \d+ oldest remembered rows were forgotten/)
 })
 
 test('the token is in no message, warning, progress line or saved state', async () => {
@@ -571,4 +572,19 @@ test('a dividend the household already holds is never corrected: the fake answer
   assert.ok(ctx.goaldy.calls.some((c) => c.method === 'DELETE' && c.status === 404))
   assert.equal(of(second, 'U0000001').counts.corrected, undefined)
   assert.ok(of(second, 'U0000001').warnings.some((w) => /Could not correct the dividend of ACME on 2026-11-16: Goaldy holds div-7000000001/.test(w)))
+})
+
+test('the lines saying why an account failed come first, so the 50-warning cap never hides them', async () => {
+  // Sixty options in the statement: sixty left-out warnings before anything fails.
+  const options = Array.from({ length: 60 }, (_, i) => ({ symbol: `OPT${i}`, conid: `5${String(i).padStart(8, '0')}`, assetCategory: 'OPT' }))
+  const s = service((r) => (r === null ? buildReport({ period: { from: '20261101', to: '20261201' }, extraPositions: { U0000001: options } })
+    : r.fd === '20241202' ? 'not a report' : history(r)))
+  const ctx = context([link('U0000001', 'acc-1', '2024-06-01')])
+  const out = await s.provider.sync(ctx)
+  const told = of(out, 'U0000001').warnings
+  assert.equal(of(out, 'U0000001').error, 'provider-down')
+  assert.equal(told.length, WARNINGS_MAX)
+  assert.match(told[0]!, /^The report from 2024-12-02 to 2025-12-01 could not be fetched/)
+  assert.match(told[1]!, /^Interactive Brokers answered with something other than a report/)
+  assert.match(told.at(-1)!, /^And \d+ more warnings\.$/)
 })

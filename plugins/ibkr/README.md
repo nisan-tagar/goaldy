@@ -63,12 +63,16 @@ days it missed.
 
 ## What it leaves out
 
-Each is left out with a warning on the sync, never guessed:
-options, bonds, futures, warrants, CFDs and crypto; short positions, short sales and buys to
-cover; a quantity with more than six decimals (Goaldy holds six); interest, fees, splits and share
-transfers; a conversion between two currencies neither of which is the base; a tax row the plugin
-cannot match to its dividend. Trades, dividends, conversions and value history also need the Goaldy
-account to be in the broker's base currency (see below).
+Left out with a warning on the sync, never guessed: options, bonds, bills, futures, warrants, CFDs,
+crypto, commodities and structured products; short positions, short sales and buys to cover; a
+quantity with more than six decimals (Goaldy holds six); a conversion between two currencies
+neither of which is the base; a tax row the plugin cannot match to its dividend.
+
+Not synced at all, without a warning: interest, fees, splits and share transfers. The broker's
+total and cash on the statement still include them.
+
+Trades, dividends, conversions and value history also need the Goaldy account to be in the
+broker's base currency (see below).
 
 ## Troubleshooting
 
