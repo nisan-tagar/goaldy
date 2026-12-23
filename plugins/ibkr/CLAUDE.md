@@ -123,6 +123,14 @@ with its own sections.
 - 2026-12-22 (fix round): a delete answering 404 followed by a post answering `unchanged` means the row is the household's or another connection's: a "could not correct" warning naming date and security, counted as neither corrected nor removed. A 404 then a write is a correction.
 - 2026-12-22 (fix round): one refused trade, dividend or conversion (400, 404, 409, 413, 422) is a warning for that row; its id is left out of the next state, so the next sync tries it again, and the account carries on. A refused delete keeps the old entry, so it is tried again.
 - 2026-12-22 (task 12): the manifest's permissions stay all five: the sync calls `putPositions`, `postTrade`, `deleteTrade`, `postTransactions` and `putValuations`.
+- 2026-12-23 (SDK 13.1): **every warning and error is a key with values** (`src/messages.ts`, `Msg`): the texts are in `locales/en.json` and `he.json` under `messages` (90 of the 100 allowed). The pure modules return `Msg[]`; `syncAll` de-duplicates and caps each account's (`capped`: 49, then `more_warnings`), then gives each to `ctx.warn` with the account's external ID, and leaves `perAccount[].warnings` empty. A `PluginError` is `(kind, key, values)`. Values are symbols, dates as the plugin has them, IDs, amounts as text and numbers, never a sentence: a word in a value would stay English in Hebrew.
+- 2026-12-23: where a sentence varied with a word (one or many rows, a trade or a dividend, the report request or the report, Goaldy's reason given or not, the asset category), each variant is its own key: words never go in a value. The keys a variant picks from are literal tables (`ROW`, `STEP`, `CATEGORY`, `GONE_KEPT`), so a test finds every key in the source.
+- 2026-12-23: a list of rows in one message (`gone_*_kept`) names each as `ACME 2026-11-20 (9000000101)`, with no words, at most five and only as many as fit in the 200 characters of a value; `{more}` counts the rest.
+- 2026-12-23: a conversion is named by its pair (`EUR.USD`) wherever a warning names a row: `PlannedTrade.symbol`, remembered in the state's entry. Before, a conversion's entry held no symbol.
+- 2026-12-23: the job's `message` is one key (`messageValues`): why the sync is partial, else where the history stands, else that the state was full. Any other of those lines is a job warning (`ctx.warn` with no account). They were one joined sentence. A lone linked account that stalls says `account_failed` ("The linked account did not sync in full"), not "1 of 1 linked accounts".
+- 2026-12-23: a span that cannot be fetched is two warnings: the span (`span_not_fetched`), then its cause as a message of its own (the plugin's key, or `reason` with the exception's text). Before, the cause was inside the sentence.
+- 2026-12-23: a dividend naming no security is checked before its currencies, so every later dividend warning names its symbol.
+- 2026-12-23: the manifest's `keywords`: ibkr, broker, brokerage, stocks, etf, dividends, flex. `README.md` is the Details tab: no relative link (the CLAUDE.md and CHANGELOG.md links went), no HTML. No `README.he.md`: Goaldy shows the English page under a note.
 
 **From the plugin spec, unchanged:**
 - A dividend is what reached the account; gross and tax go in the note ("Gross 12.50, tax withheld 1.88"). A payment netting to zero or less is skipped with a warning.
@@ -159,6 +167,7 @@ Each task is test first, then code, then a commit.
 - [x] **11. Value history.** `src/history.ts`: `monthEnds(days, from)`: one point per month, the last day present, never before `from`, never the statement's own date.
 - [x] **12. `sync`.** Each later sync: per linked account the statement, then trades, dividends and conversions through the corrections, then transfers. The first sync backfills from `historyFrom`. Run twice, it writes nothing new. `ctx.progress` names the step; every `fetch` gets `ctx.signal`.
 - [x] **13. The setup guide and the words.** `README.md` as numbered steps: create the Activity Flex Query with every account to sync, XML, last 30 calendar days, dates `yyyyMMdd`, currency rates off; in Cash Transactions tick Dividends, Payment in Lieu, Withholding Tax and Deposits & Withdrawals; create the token and note its expiry; add the connection. Every label, warning and error has a key in `en` and `he`: one short line each.
+- [x] **13.1. SDK 13.1.** Done 2026-12-23: `@goaldy/sdk` pinned to `13.1.0`; the setup steps and each setting's help in `locales/en.json` and `he.json`; every warning and error a key with values under `messages`; `keywords` in the manifest; the README checked as the Details tab; the tests on 13.1's stricter fake. The lockfile is regenerated once 13.1.0 is on npm.
 - [ ] **14. Against real accounts.** The maintainer installs the plugin from a folder on a copy of a real ledger, links the accounts, and compares each account's total, cash and position count with the broker's own statement; a second sync writes nothing new. Then it is released: the first plugin in the catalogue, which proves the listing end to end.
 
 ## Open questions
@@ -170,73 +179,12 @@ Each task is test first, then code, then a commit.
 - The Flex error codes other than 1015 and 1019 in `src/flex.ts` come from the documentation as recalled, not a probe or the live page (the page refused an automated fetch): confirm 1012 (expired token), 1018 (pacing) and the "try again shortly" codes before the release.
 - The value of `ibCommissionCurrency` on a real conversion (the attribute is confirmed present; the fixture assumes the base). Check on the maintainer's report in task 14.
 
-## Setup help, for SDK 13.1
-
-SDK 13.0's locale schema is strict (`LocaleSchema` in the SDK's `build.ts`: `description` and each
-setting's `label` and `options` only), so `setup.steps` and a setting's `help` fail the build there.
-These are the texts to move into `locales/en.json` and `locales/he.json` once the SDK reads them: at
-most 8 steps of at most 200 characters, and one help line of at most 200 characters per setting.
-Warnings and errors have no locale keys in 13.0 either; they stay English in the code.
-
-```json
-{
-  "en": {
-    "setup": {
-      "steps": [
-        "In the Client Portal, open Performance & Reports, then Flex Queries, and create an Activity Flex Query.",
-        "Tick the sections and fields this plugin's README lists: Account Information, NAV in Base, Cash Report, Open Positions (Summary), Trades (Executions), Cash Transactions.",
-        "Choose every account to sync, format XML, period Last 30 Calendar Days, date yyyyMMdd, time HHmmss, separator ; (semicolon). Save and note the Query ID.",
-        "Open Flex Web Service Configuration, turn the service on, generate a token and note when it expires.",
-        "Paste the token and the Query ID here, and set the date the token expires.",
-        "Link each account to a Goaldy account in the broker's base currency, pick its History from and what to sync.",
-        "Sync. A long history may take more than one sync; each later sync fetches the last 30 days."
-      ]
-    },
-    "settings": {
-      "token": {
-        "help": "From Flex Web Service Configuration in the Client Portal. It can only fetch reports: it cannot trade or move money."
-      },
-      "queryId": {
-        "help": "The number the Flex Queries list shows next to your Activity Flex Query."
-      },
-      "tokenExpires": {
-        "help": "The date the token stops working, as the portal showed it. Goaldy reminds you before then."
-      }
-    }
-  },
-  "he": {
-    "setup": {
-      "steps": [
-        "בפורטל הלקוח, פתחו Performance & Reports ואז Flex Queries, וצרו Activity Flex Query.",
-        "סמנו את הסעיפים והשדות שב-README של התוסף: Account Information, NAV in Base, Cash Report, Open Positions (Summary), Trades (Executions), Cash Transactions.",
-        "בחרו את כל החשבונות לסנכרון, פורמט XML, תקופה Last 30 Calendar Days, תאריך yyyyMMdd, שעה HHmmss, מפריד ; (נקודה-פסיק). שמרו ורשמו את ה-Query ID.",
-        "פתחו Flex Web Service Configuration, הפעילו את השירות, צרו טוקן ורשמו את תאריך התפוגה שלו.",
-        "הדביקו כאן את הטוקן ואת ה-Query ID, וקבעו את תאריך תפוגת הטוקן.",
-        "קשרו כל חשבון לחשבון Goaldy במטבע הבסיס של הברוקר, ובחרו History from ומה לסנכרן.",
-        "סנכרנו. היסטוריה ארוכה עשויה לדרוש יותר מסנכרון אחד; כל סנכרון אחריו מביא את 30 הימים האחרונים."
-      ]
-    },
-    "settings": {
-      "token": {
-        "help": "מ-Flex Web Service Configuration בפורטל הלקוח. הוא יכול רק להביא דוחות: לא לסחור ולא להעביר כסף."
-      },
-      "queryId": {
-        "help": "המספר שרשימת ה-Flex Queries מציגה ליד ה-Activity Flex Query שלכם."
-      },
-      "tokenExpires": {
-        "help": "התאריך שבו הטוקן מפסיק לעבוד, כפי שהפורטל הציג. Goaldy יזכיר לכם לפני כן."
-      }
-    }
-  }
-}
-```
-
 ## Found in Goaldy
 
 For the app's maintainers; the plugin works around each.
 - A quantity is held to six decimals: the trades query's `shares` refuses more (400), so a position or trade with more is left out with a warning.
 - A price is stored in minor units, rounded with a float (`Math.round(price × 100)`): a sub-cent price is lost, and 44.485 can store as 44.48.
-- The SDK's fake `deleteTrade` (`@goaldy/sdk/testing`) deletes any trade of the account under the id, ignoring the link; the real route deletes only the link's own rows and answers 404 for any other.
+- Fixed in SDK 13.1: the fake `deleteTrade` (`@goaldy/sdk/testing`) deleted any trade of the account under the id, ignoring the link. 13.1's fake answers 404 for a trade the link did not write (`otherTrades`), as the route does.
 
 ## Log
 
@@ -249,3 +197,4 @@ For the app's maintainers; the plugin works around each.
 - 2026-12-22: task 13. `README.md` is the setup guide (steps, the sections and fields to tick, what it syncs and leaves out, troubleshooting), `CHANGELOG.md` has 0.1.0, `locales/he.json` joins `en.json`. The setup steps and setting help wait for SDK 13.1 under "Setup help": 13.0's build refuses any other locale key. The Flex Query editor's labels in the README are from the documentation and the real report's attribute names, not checked against the portal.
 - 2026-12-22: review round 2: removals in small accounts (max(1, 20%)), each unremoved row named, "taken back" after the delete; the gap after a pause, relink or failed jobs backfilled from the last day synced through; a failed span fetch pauses instead of failing; cash rows by `levelOfDetail`; the partial-payment warning names the original. 149 tests.
 - 2026-12-22: review round 3: a stalled backfill span no longer holds back the account's current period; `t` holds while a continue-point is pending; two open questions on the removal cap. Restored the sections of this file after the decisions, which the round 2 commit cut by mistake. 151 tests.
+- 2026-12-23: SDK 13.1 (task 13.1). The parked setup help moved into the locale files and its section here went; 90 keyed messages in English and Hebrew; keywords; the README fitted to the Details tab. 13.1's stricter fake failed no existing test: the plugin already left out quantities past six decimals, sent value points only in the account's currency, warned only on linked accounts and handled a 404 delete. New tests use it (a household's dividend that the fake answers 404 and `unchanged`; sixty warnings held to fifty), and `test/text.ts` renders every keyed warning a test sees from `en.json`, failing on a key, placeholder or value out of place. `package.json` pins `13.1.0`; `package-lock.json` still holds 13.0.0 until 13.1.0 is on npm. Two builds are byte-identical. 158 tests.

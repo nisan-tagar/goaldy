@@ -12,3 +12,5 @@ The first release.
 - A recent trade or dividend the broker changes is replaced; one it no longer reports is taken back
   only when that is safe, and otherwise named in a warning.
 - Options, bonds, futures, crypto, short positions, interest and fees are left out with a warning.
+- The setup steps, each setting's help and every warning and error in English and Hebrew; each
+  warning names the symbol, date and ID it is about.

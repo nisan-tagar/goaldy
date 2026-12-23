@@ -10,7 +10,8 @@ token and a query ID. A Flex token can only fetch reports: it cannot trade or mo
 ## Setup
 
 You do steps 1 to 4 once, in the Interactive Brokers Client Portal. The labels below are the Flex
-Query editor's; they may differ slightly in your portal.
+Query editor's; they may differ slightly in your portal. Goaldy also shows these steps, in short,
+above the connection form.
 
 1. **Create the query.** Performance & Reports, then Flex Queries, then create an **Activity Flex
    Query**. Name it anything ("Goaldy").
@@ -80,4 +81,4 @@ account to be in the broker's base currency (see below).
 | "… is not a date in yyyyMMdd" or "… yyyyMMdd;HHmmss" | Set the query's date and time formats and separator (step 3). |
 | "History is synced up to …" | Nothing to do: the next sync goes on from there. |
 
-The design and the plan are in [CLAUDE.md](CLAUDE.md); the changes in [CHANGELOG.md](CHANGELOG.md).
+Goaldy shows each warning and error in the household's language: English or Hebrew.
