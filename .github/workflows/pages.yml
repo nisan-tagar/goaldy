@@ -2,17 +2,23 @@ name: Landing page
 
 # Publishes site/ to GitHub Pages, with the plugin catalogue beside it: plugins.json, each
 # plugin's icon and each released version's files (README, CHANGELOG, pictures) at
-# plugins/files/<id>/<version>/<path>, built by scripts/build-catalogue.mjs from every plugin release. Settings › Pages ›
-# Source must be "GitHub Actions" once; after that every push to main that touches site/ or the
-# catalogue's script redeploys, and plugin-publish.yml calls this after each release. The
-# catalogue is checked against the one published now: a release whose files changed since it was
-# listed stops the deploy, and the site stays as it was.
+# plugins/files/<id>/<version>/<path>, built by scripts/build-catalogue.mjs from every plugin
+# release, and the docs site (docs-site/, Astro Starlight) under /goaldy/docs/. Settings › Pages ›
+# Source must be "GitHub Actions" once; after that every push to main that touches site/, the
+# docs or the catalogue's script redeploys, and plugin-publish.yml calls this after each release.
+# The catalogue is checked against the one published now: a release whose files changed since it
+# was listed stops the deploy, and the site stays as it was. So does a docs build or check that
+# fails; docs-site.yml runs the same build and checks on every pull request that touches the
+# docs, so it rarely does.
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json']
+    paths: ['site/**', 'docs-site/**', 'docs/**', 'plugins/*/README.md', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json', 'scripts/privacy-scan*.mts']
   workflow_dispatch:
   workflow_call:
+    secrets:
+      PRIVACY_DENYLIST:
+        required: false
 
 permissions:
   contents: read
@@ -38,6 +44,9 @@ jobs:
         with: { node-version: '22' }
       - name: Install the catalogue build's one dependency, @goaldy/sdk, from its lockfile
         run: (cd scripts && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/)
+      - name: Install the docs site's dependencies
+        working-directory: docs-site
+        run: npm ci --ignore-scripts
       - name: Download every plugin release and the published catalogue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,17 +75,72 @@ jobs:
             404) rm -f "$RUNNER_TEMP/previous.json"; echo "no catalogue published yet" ;;
             *) echo "::error::the published catalogue answered $code: cannot check the releases against it"; exit 1 ;;
           esac
+      - name: Assemble the landing page
+        run: |
+          set -euo pipefail
+          # The landing files go in as they are, byte for byte.
+          mkdir -p "$RUNNER_TEMP/out"
+          cp -R site/. "$RUNNER_TEMP/out/"
       - name: Build the catalogue
         run: |
           set -euo pipefail
           # Refuses to drop a plugin whose folder remains, and an empty catalogue while any plugin folder is left.
-          node scripts/build-catalogue.mjs --releases "$RUNNER_TEMP/releases" --plugins plugins --out site \
+          node scripts/build-catalogue.mjs --releases "$RUNNER_TEMP/releases" --plugins plugins --out "$RUNNER_TEMP/out" \
             --meta "$RUNNER_TEMP/releases.json" --previous "$RUNNER_TEMP/previous.json" | tee "$RUNNER_TEMP/catalogue.txt"
           # A shrink is named: each plugin that left the catalogue, its folder gone.
           grep '^dropped: ' "$RUNNER_TEMP/catalogue.txt" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          sha256sum "$RUNNER_TEMP/out/plugins.json" > "$RUNNER_TEMP/catalogue.sha256"
+      - name: Build the docs
+        working-directory: docs-site
+        env:
+          # The changelog page is generated from the releases list fetched above.
+          GOALDY_RELEASES_JSON: ${{ runner.temp }}/releases.json
+        run: |
+          set -euo pipefail
+          npm run build
+          cp -R dist "$RUNNER_TEMP/out/docs"
+      - name: Check the assembled site
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          # The landing page and the catalogue are where every installed Goaldy and every link expects them.
+          for f in index.html he/index.html style.css tokens.css logo.png favicon-32x32.png apple-touch-icon.png plugins.json docs/index.html docs/he/index.html; do
+            [ -f "$out/$f" ] || { echo "::error::$f is missing from the site"; exit 1; }
+          done
+          ( cd site && find img -type f ) | while read -r f; do cmp -s "site/$f" "$out/$f" || { echo "::error::$f differs from site/"; exit 1; }; done
+          for f in index.html he/index.html style.css tokens.css; do cmp -s "site/$f" "$out/$f" || { echo "::error::$f differs from site/"; exit 1; }; done
+          # Every listed plugin declares an icon (iconUrl, build-catalogue.mjs); each must be on disk.
+          # The counts are taken first, so a jq failure stops the step instead of skipping the loop.
+          total=$(jq '.plugins | length' "$out/plugins.json")
+          ids=$(jq -r '.plugins[] | select(.iconUrl) | .id' "$out/plugins.json")
+          declared=$(jq '[.plugins[] | select(.iconUrl)] | length' "$out/plugins.json")
+          found=0
+          for id in $ids; do
+            [ -f "$out/plugins/icons/$id.png" ] || { echo "::error::plugins/icons/$id.png is missing"; exit 1; }
+            found=$((found + 1))
+          done
+          if [ "$total" -gt 0 ] && { [ "$declared" -ne "$total" ] || [ "$found" -ne "$declared" ]; }; then
+            echo "::error::the catalogue lists $total plugins, $declared declare an icon, and $found icons were found"; exit 1
+          fi
+          echo "catalogue: $total plugins, $found icons checked"
+          sha256sum -c "$RUNNER_TEMP/catalogue.sha256" >/dev/null || { echo "::error::plugins.json changed after the catalogue step"; exit 1; }
+          node docs-site/scripts/check-links.mjs "$out"
+          node docs-site/scripts/check-commands.mjs
+      - name: Write the denylist
+        env:
+          LIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: |
+          if [ -z "$LIST" ]; then
+            echo "::warning::PRIVACY_DENYLIST is not set; the scan of the built site has nothing to look for."
+          fi
+          printf '%s\n' "$LIST" > "$RUNNER_TEMP/privacy-denylist.txt"
+      - name: Privacy scan of the built site
+        env:
+          GOALDY_PRIVACY_DENYLIST: ${{ runner.temp }}/privacy-denylist.txt
+        run: npx --yes tsx@4.19.2 scripts/privacy-scan.mts --dir "$RUNNER_TEMP/out"
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: site
+          path: ${{ runner.temp }}/out
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

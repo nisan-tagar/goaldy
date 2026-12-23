@@ -54,7 +54,7 @@
       <ul class="facts">
         <li>One container on your own machine</li>
         <li>One SQLite file you can copy</li>
-        <li>No bank login, no cloud account</li>
+        <li>No cloud account; a bank sign-in only if you add a plugin</li>
       </ul>
       <figure>
         <div class="shot"><img src="img/plan.webp" alt="The Plan page: four verdict tiles reading Runs short in 2040, Monthly margin short, Safety net 2.1 of 6 months, Retirement on target, above the life plan chart with tight and short years shaded and every household member's age along the bottom." width="1600" height="1078" loading="eager" fetchpriority="high"></div>
@@ -193,7 +193,7 @@
         </details>
         <details>
           <summary>Does it connect to my bank?</summary>
-          <p class="a">Not today. Data comes in through the importer, which takes CSV, Excel, JSON and QIF and remembers each file's mapping, through the ingest API, or by hand. Balances for the things no bank shows, a flat or a pension, are recorded as a value as of a date.</p>
+          <p class="a">Goaldy itself connects to no bank, broker or aggregator. Plugins do: each syncs one provider, such as <a href="docs/plugins/ibkr/">Interactive Brokers</a>, from a second container that is off until you switch it on. Without one, data comes in through the importer, which takes CSV, Excel, JSON and QIF and remembers each file's mapping, through the ingest API, or by hand. Balances for the things no bank shows, a flat or a pension, are recorded as a value as of a date.</p>
         </details>
         <details>
           <summary>Where does my data live?</summary>

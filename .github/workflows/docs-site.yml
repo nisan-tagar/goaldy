@@ -1,0 +1,63 @@
+name: Docs site
+
+# Builds and checks the docs site (docs-site/) on every pull request that touches it, the public
+# guides and plugin READMEs it copies (docs/, plugins/*/README.md) or the landing page it links to, so a broken build is caught before
+# merge and never stops pages.yml's deploy. The same checks as the deploy, without the plugin
+# catalogue: the site's internal links, the commands on the Getting started pages against their
+# public sources. The privacy scan of the built output runs in pages.yml only (see below). The
+# built docs are uploaded as a workflow artifact for seven days; nothing is posted or deployed.
+on:
+  pull_request:
+    paths: ['docs-site/**', 'docs/**', 'site/**', 'plugins/*/README.md', '.github/workflows/docs-site.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Install
+        working-directory: docs-site
+        run: npm ci --ignore-scripts
+      - name: Test the docs scripts
+        run: node --test docs-site/scripts/*.test.mjs
+      - name: Fetch the releases for the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | {tag_name, published_at, body}' | jq -s . > "$RUNNER_TEMP/releases.json"
+      - name: Build
+        working-directory: docs-site
+        env:
+          GOALDY_RELEASES_JSON: ${{ runner.temp }}/releases.json
+        run: npm run build
+      - name: Assemble with the landing page and check
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp -R site/. "$out/"
+          cp -R docs-site/dist "$out/docs"
+          node docs-site/scripts/check-links.mjs "$out"
+          node docs-site/scripts/check-commands.mjs
+      # No privacy scan here: the scan has no rules of its own, only the PRIVACY_DENYLIST secret,
+      # and a secret must not reach a step that runs the pull request's own code. pages.yml scans
+      # the assembled site with the denylist on main, before anything is deployed.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: docs-site
+          path: docs-site/dist
+          retention-days: 7

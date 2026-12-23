@@ -1,0 +1,23 @@
+---
+// Starlight's footer (edit link, previous and next), then the line every Goaldy page ends with.
+import Default from '@astrojs/starlight/components/Footer.astro';
+import { words } from './nav';
+
+const w = words(Astro.locals.starlightRoute.locale);
+---
+
+<Default />
+<div class="site-footer">
+  <span>{w.line}</span>
+  <ul>
+    {w.footer.map((l) => <li><a href={l.href}>{l.label}</a></li>)}
+  </ul>
+</div>
+
+<style>
+  .site-footer { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: center; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--t3); font-size: 14px; }
+  .site-footer ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .site-footer li { margin: 0; }
+  .site-footer a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px; font-weight: 600; color: var(--indigo); text-decoration: none; }
+  .site-footer a:hover { text-decoration: underline; }
+</style>

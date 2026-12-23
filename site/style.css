@@ -1,4 +1,4 @@
-/* Goaldy landing page. Palette and type are the app's (apps/web/lib/theme/palette.ts);
+/* Goaldy landing page. Palette and type are the app's;
    layout uses logical properties so the Hebrew page mirrors without a second stylesheet. */
 :root {
   --indigo: #283593; --indigo-m: #3949AB; --indigo-l: #EEF2FF; --indigo-fill: rgba(40, 53, 147, 0.10);

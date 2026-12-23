@@ -1,0 +1,23 @@
+{
+  "name": "goaldy-docs-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "node scripts/sync-public-docs.mjs && node scripts/generate-pages.mjs",
+    "prebuild": "node scripts/sync-public-docs.mjs && node scripts/generate-pages.mjs",
+    "build": "astro build",
+    "dev": "node scripts/sync-public-docs.mjs && node scripts/generate-pages.mjs && astro dev --port 4321",
+    "check": "node scripts/check-links.mjs dist && node scripts/check-commands.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "@fontsource-variable/noto-sans-hebrew": "5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "5.3.1",
+    "astro": "7.5.3",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@goaldy/sdk": "13.1.0",
+    "starlight-openapi": "0.27.2"
+  }
+}
