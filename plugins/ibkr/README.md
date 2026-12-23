@@ -26,7 +26,8 @@ above the connection form.
    the Query ID, and set "Token expires on" so Goaldy reminds you before it stops working.
 6. **Link each account.** Goaldy lists the accounts the query holds. Pick the Goaldy account for
    each, its History from (the first day to sync), and what to sync: trades and dividends, deposits
-   and withdrawals, value history. The statement always syncs.
+   and withdrawals, value history. These three start off: switch on the ones you want. The
+   statement always syncs.
 7. **Sync.** The first sync fetches everything from History from, a year at a time; a long
    history may take more than one sync. After that, each sync fetches the last 30 days. A sync may
    run up to 30 minutes, not Goaldy's default 15: the service answers one request a second and ten

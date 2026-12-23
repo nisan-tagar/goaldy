@@ -67,6 +67,15 @@ with its own sections.
 | A cheap request for `check` | None found |
 | The currency rates section | Thousands of rows a year, and never needed: every row carries `fxRateToBase` |
 
+**Confirmed by the first live run through Goaldy** (2026-12-23, the plugin installed from its folder; no number from it is kept here).
+- A wrong token answers code 1015, "Token is invalid.", and the job fails as a sign-in problem.
+- `check` took about 3 seconds.
+- Discovery found two accounts, each with two currencies.
+- The statement is dated the previous business day. A History from of today therefore writes nothing, and the sync says so (`statement_before_history`).
+- A first sync with History from one year back wrote 12 month-end value points per account, in about 11 seconds.
+- A repeat sync wrote nothing: every row answered `unchanged`.
+- On that run value history was on, and the trades and transfers options were off: trades, dividends, conversions and transfers are not yet seen on live data.
+
 **Unconfirmed.**
 - How a withholding-tax row names its dividend. No tax row has been seen. `actionID` is the candidate.
 - How a cancelled or corrected trade appears. None seen.
@@ -180,6 +189,8 @@ Each task is test first, then code, then a commit.
 - The withholding-tax grouping key, until a real tax row is seen.
 - The removal cap (5 rows, max(1, 20%)) is per kind per span, so a long backfill can remove more than five rows in total. And a single remembered row can be removed when the report holds an unrelated new row of the same kind. Accepted for now: one row, at least three days inside the window.
 - The Flex error codes other than 1015 and 1019 in `src/flex.ts` come from the documentation as recalled, not a probe or the live page (the page refused an automated fetch): confirm 1012 (expired token), 1018 (pacing) and the "try again shortly" codes before the release.
+- Not yet seen on live data (the first live run had those options off): trades, dividends, conversions, deposits and withdrawals; and so the commission currency, the tax rows and the dividend grouping on them.
+- How long a Flex token lasts, and what an expired one answers.
 - The value of `ibCommissionCurrency` on a real conversion (the attribute is confirmed present; the fixture assumes the base). Check on the maintainer's report in task 14.
 
 ## Found in Goaldy
@@ -202,3 +213,4 @@ For the app's maintainers; the plugin works around each.
 - 2026-12-22: review round 3: a stalled backfill span no longer holds back the account's current period; `t` holds while a continue-point is pending; two open questions on the removal cap. Restored the sections of this file after the decisions, which the round 2 commit cut by mistake. 151 tests.
 - 2026-12-23: SDK 13.1 (task 13.1). The parked setup help moved into the locale files and its section here went; 90 keyed messages in English and Hebrew; keywords; the README fitted to the Details tab. 13.1's stricter fake failed no existing test: the plugin already left out quantities past six decimals, sent value points only in the account's currency, warned only on linked accounts and handled a 404 delete. New tests use it (a household's dividend that the fake answers 404 and `unchanged`; sixty warnings held to fifty), and `test/text.ts` renders every keyed warning a test sees from `en.json`, failing on a key, placeholder or value out of place. `package.json` pins `13.1.0`; `package-lock.json` still holds 13.0.0 until 13.1.0 is on npm. Two builds are byte-identical. 158 tests.
 - 2026-12-23: review fix round. The failure lines first under the cap (`Run.problems`); codes and HTTP statuses as text; the kept-gone rows one warning each, the date its own value; the logged amount with its currency; five near-duplicate keys merged (86 keys); the README and CHANGELOG no longer claim a warning for interest, fees, splits and share transfers; the Hebrew uses the app's "היסטוריה מתאריך" and the reviewer's wording; step 2 names Cash Transactions (Detail). 160 tests.
+- 2026-12-23: after the first live run (Provider facts). A progress line and a warning name an account by its discovered name (`accountLabels`), with the masked ID added when two accounts share a name, and the masked ID (`maskId`, all but the last four) for one the report does not show: Goaldy masks account numbers everywhere else. The discovered name's last fallback is `Account ••••1234`. The discovered `number` stays whole: Goaldy masks it itself and matches accounts on it. No warning value holds a whole account ID: `account_not_in_report` and `no_account_information` name the account masked, which is enough to find it in the Flex Query editor. `partial_dividend` says again to check with the broker; `sections_missing` reads for one section or several. The README says the three per-account options start off. 162 tests.

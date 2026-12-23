@@ -110,7 +110,13 @@ test('a first sync writes each linked account: statement, trades, dividends, con
   assert.deepEqual(ctx.goaldy.statements.map((st) => [st.accountId, st.statement.date]), [['acc-1', '2026-12-01'], ['acc-2', '2026-12-01']])
   // The order per account: the statement, the trades, the cash rows, the month ends.
   assert.deepEqual(writes(ctx).filter((w) => w.includes('acc-1')).map((w) => w.split('/')[3]), ['positions', 'trades', 'trades', 'trades', 'trades', 'trades', 'trades', 'valuations'])
-  assert.ok(ctx.progressed.some((p) => /U0000001: 2026-11-01 to 2026-12-01/.test(p.message)))
+  assert.ok(ctx.progressed.some((p) => /Family brokerage: 2026-11-01 to 2026-12-01/.test(p.message)))
+  assert.ok(ctx.progressed.some((p) => p.message === 'Individual account: the statement of 2026-12-01'))
+  // No progress line and no warning value shows a whole account ID: Goaldy masks account numbers everywhere.
+  for (const id of ['U0000001', 'U0000002']) {
+    assert.ok(!JSON.stringify(ctx.progressed).includes(id), `progress shows ${id}`)
+    assert.ok(!JSON.stringify(ctx.warned.map((w) => w.values ?? {})).includes(id), `a warning shows ${id}`)
+  }
   assert.ok(ctx.progressed.some((p) => /Fetching the report from 2026-11-01 to 2026-12-01/.test(p.message)))
   assert.deepEqual(Object.keys(stateOf(out).accounts.U0000001!).sort(), ['h', 't', 'w'], 'the backfill is done: no next span')
   assert.equal(stateOf(out).accounts.U0000001!.t, '2026-12-01', 'synced through the report\'s last day')
@@ -213,7 +219,7 @@ test('when every linked account fails, the job fails', async () => {
   const ctx = context(LINKS, { permissions: ['positions:write', 'trades:write', 'trades:delete', 'transactions:write'] })
   await assert.rejects(s.provider.sync(ctx), (e) => e instanceof PluginError && e.kind === 'plugin-error' && /HTTP 403/.test(errorText(e)))
   const missing = service()
-  await assert.rejects(missing.provider.sync(context([link('U0000009', 'acc-9')])), (e) => e instanceof PluginError && /U0000009 is not in the Flex Query's report/.test(errorText(e)))
+  await assert.rejects(missing.provider.sync(context([link('U0000009', 'acc-9')])), (e) => e instanceof PluginError && /^The account ••••0009 is not in the Flex Query's report/.test(errorText(e)))
 })
 
 test('a query without a section a link needs fails naming it, before anything is written; an empty one does not', async () => {
@@ -257,7 +263,7 @@ test('a linked account missing from the report gets an error: the sync is partia
   const ctx = context()
   const out = await s.provider.sync(ctx)
   assert.equal(of(out, 'U0000002').error, 'plugin-error')
-  assert.match(of(out, 'U0000002').warnings[0]!, /U0000002 is not in the Flex Query's report/)
+  assert.match(of(out, 'U0000002').warnings[0]!, /^The account ••••0002 is not in the Flex Query's report/)
   assert.equal(of(out, 'U0000001').error, undefined)
   assert.match(out.message!, /1 of 2 linked accounts did not sync/)
   assert.ok(ctx.goaldy.calls.every((c) => !c.path.includes('acc-2')))

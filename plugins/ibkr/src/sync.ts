@@ -19,7 +19,7 @@
  */
 import { JOB_STATE_MAX_BYTES, type AccountOutcome, type FeedValuation, type JobAccount, type JobError, type ProviderAccount, type StatementResult } from '@goaldy/sdk'
 import { PluginError, type SyncContext, type SyncOutcome } from '@goaldy/sdk/plugin'
-import { accountsOf, baseCurrencyOf } from './accounts.ts'
+import { accountLabels, accountsOf, baseCurrencyOf } from './accounts.ts'
 import { addDays, kindOf, planCorrections, rowValues, type Entry, type RowKind, type Written } from './corrections.ts'
 import { dividendsFor } from './dividends.ts'
 import type { PlannedTrade } from './fingerprint.ts'
@@ -196,6 +196,8 @@ const label = (t: PlannedTrade) => ({ symbol: t.symbol || '-', date: t.date, id:
 /** One linked account through one job. */
 interface Run {
   link: JobAccount
+  /** The account as progress lines and warnings name it: its name, never its whole ID (`accountLabels`). */
+  label: string
   counts: Counts
   /**
    * Why the account failed or syncs only in part: given to `ctx.warn` first, so the 50-warning cap
@@ -232,7 +234,7 @@ async function writeStatement(ctx: SyncContext, run: Run, st: FlexStatement): Pr
   const { link, counts, warnings } = run
   const base = baseCurrencyOf(st)
   run.base = base
-  ctx.progress(`${link.externalId}: the statement of ${st.to}`)
+  ctx.progress(`${run.label}: the statement of ${st.to}`)
   const planned = statementFor(st)
   warnings.push(...planned.warnings)
   const answer = await ctx.goaldy.putPositions(link.accountId, planned.request)
@@ -390,11 +392,12 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   const current = await deps.fetch()
   requireSections(current, ctx.accounts)
   const accounts: ProviderAccount[] = accountsOf(current)
+  const labelOf = accountLabels(accounts)
 
   const runs: Run[] = []
   for (const link of ctx.accounts) {
     const kept = saved.accounts[link.externalId]
-    const run: Run = { link, counts: {}, problems: [], warnings: [], state: kept ? { ...kept, w: { ...kept.w } } : { h: link.historyFrom, w: {} }, base: null, sameCurrency: false }
+    const run: Run = { link, label: labelOf(link.externalId), counts: {}, problems: [], warnings: [], state: kept ? { ...kept, w: { ...kept.w } } : { h: link.historyFrom, w: {} }, base: null, sameCurrency: false }
     runs.push(run)
     const st = current.statements.find((s) => s.accountId === link.externalId)
     const start = backfillFrom(kept, link, st?.from)
@@ -406,7 +409,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
     }
     if (st === undefined) {
       run.error = 'plugin-error'
-      run.problems.push(msg('account_not_in_report', { account: link.externalId }))
+      run.problems.push(msg('account_not_in_report', { account: run.label }))
       continue
     }
     try { await writeStatement(ctx, run, st) } catch (e) { failed(ctx, run, e) }
@@ -445,7 +448,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
         const st = report.statements.find((s) => s.accountId === run.link.externalId)
         try {
           if (st !== undefined) {
-            ctx.progress(`${run.link.externalId}: ${range.from} to ${range.to}`)
+            ctx.progress(`${run.label}: ${range.from} to ${range.to}`)
             const from = run.state.n! > run.link.historyFrom ? run.state.n! : run.link.historyFrom
             await writeRows(ctx, run, st, from, addDays(range.to, 1), currentTo(current, run))
           }
@@ -461,7 +464,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
     if ((run.error !== undefined && !run.stalled) || run.caughtUp) continue
     const st = current.statements.find((s) => s.accountId === run.link.externalId)!
     try {
-      ctx.progress(`${run.link.externalId}: trades, dividends, cash movements and month ends`)
+      ctx.progress(`${run.label}: trades, dividends, cash movements and month ends`)
       await writeRows(ctx, run, st, run.link.historyFrom, st.to, st.to)
     } catch (e) { failed(ctx, run, e) }
   }

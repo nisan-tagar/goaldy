@@ -183,7 +183,7 @@ test('reviewer probe 2: a reversal and its replacement across a moving window le
     written = c.next
   }
   assert.deepEqual([...ledger], [['div-A1', 12]])
-  assert.match(warnings.join(' '), /Dividend of XYZ on 2026-11-01 \(div-A1\), logged as 12.00 USD: .*holds only part of it.*the logged amount may be out of date/)
+  assert.match(warnings.join(' '), /Dividend of XYZ on 2026-11-01 \(div-A1\), logged as 12.00 USD: .*holds only part of it.*that amount may be stale\. Check it with the broker\./)
 })
 
 test('a dividend straddling two backfill spans is written once', () => {

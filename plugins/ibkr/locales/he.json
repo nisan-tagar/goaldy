@@ -28,7 +28,7 @@
   "messages": {
     "token_not_set": "טוקן ה-Flex Web Service לא הוגדר.",
     "query_id_not_set": "מזהה ה-Flex Query לא הוגדר.",
-    "no_account_information": "בדוח אין Account Information עבור {account}: סמנו אותו ב-Flex Query.",
+    "no_account_information": "בדוח אין Account Information עבור החשבון {account}: סמנו אותו ב-Flex Query.",
     "not_a_day": "\"{value}\" אינו תאריך (YYYY-MM-DD).",
     "range_needs_both": "טווח תאריכים צריך גם יום ראשון וגם יום אחרון.",
     "flex_refused": "Interactive Brokers דחו את הבקשה ({code}).",
@@ -44,7 +44,7 @@
     "no_time_of_day": "ב-\"{value}\" אין שעה תקינה: שעה היא HHmmss, מ-000000 עד 235959.",
     "field_missing": "ב-{element} שבדוח אין {field}: סמנו אותו ב-Flex Query.",
     "not_a_report": "התשובה אינה דוח Flex.",
-    "sections_missing": "ב-Flex Query חסרים הסעיפים האלה, או שהם רק ברמת פירוט אחרת: {sections}. סמנו אותם בשאילתה.",
+    "sections_missing": "סעיפים חסרים ב-Flex Query, או ברמת פירוט אחרת: {sections}. סמנו כל אחד מהם בשאילתה.",
 
     "left_out_option": "{symbol} לא נכלל: זו אופציה.",
     "left_out_future_option": "{symbol} לא נכלל: זו אופציה על חוזה עתידי.",
@@ -105,7 +105,7 @@
     "trade_not_corrected": "לא ניתן היה לתקן את העסקה ב-{symbol} מ-{date}: ב-Goaldy העסקה {id} שייכת למשק הבית או לחיבור אחר, ולכן נשארה כפי שהיא.",
     "dividend_not_corrected": "לא ניתן היה לתקן את הדיבידנד של {symbol} מ-{date}: ב-Goaldy הדיבידנד {id} שייך למשק הבית או לחיבור אחר, ולכן נשאר כפי שהוא.",
     "goaldy_row_note": "הערת Goaldy על {row}: {said}",
-    "account_not_in_report": "{account} לא נמצא בדוח של ה-Flex Query: הוסיפו את החשבון לשאילתה, או בטלו את הקישור שלו.",
+    "account_not_in_report": "החשבון {account} לא נמצא בדוח של ה-Flex Query: הוסיפו אותו לשאילתה, או בטלו את הקישור שלו.",
     "goaldy_refused": "Goaldy דחה כתיבה (HTTP {status}).",
     "goaldy_refused_said": "Goaldy דחה כתיבה (HTTP {status}): {said}.",
     "goaldy_unreachable": "אין חיבור ל-Goaldy: {reason}.",

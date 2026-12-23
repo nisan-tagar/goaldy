@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PluginError } from '@goaldy/sdk/plugin'
 import { testContext } from '@goaldy/sdk/testing'
-import { accountsOf } from '../src/accounts.ts'
+import { accountLabels, accountsOf, maskId } from '../src/accounts.ts'
 import { makeProvider } from '../src/provider.ts'
 import { parseReport } from '../src/report.ts'
 import { buildReport } from './fixtures/build-report.ts'
@@ -65,10 +65,28 @@ test('discover answers one account per statement', async () => {
   ])
 })
 
-test('an account with neither alias nor customer type is named by its ID', () => {
+test('an account with neither alias nor customer type is named by its ID, all but the last four masked', () => {
   const xml = buildReport().replace('acctAlias="" currency="USD" customerType="Individual"', 'acctAlias="" currency="USD" customerType=""')
   const [, two] = accountsOf(parseReport(xml))
-  assert.equal(two!.name, 'Account U0000002')
+  assert.equal(two!.name, 'Account ••••0002')
+  assert.equal(two!.number, 'U0000002', 'the number stays whole: Goaldy masks it itself and matches on it')
+})
+
+test('an ID is masked but for its last four characters', () => {
+  assert.deepEqual(['U0001234', 'U00005678', '1234', 'U12', ''].map(maskId), ['••••1234', '•••••5678', '1234', 'U12', ''])
+})
+
+test('an account in a progress line or a warning is its name; two of the same name add the masked ID', () => {
+  const base = { institution: 'Interactive Brokers', kind: 'investment' as const, currencies: ['USD'], offers: [] }
+  const labels = accountLabels([
+    { ...base, externalId: 'U0001234', name: 'Individual account' },
+    { ...base, externalId: 'U0004321', name: 'Individual account' },
+    { ...base, externalId: 'U0000003', name: 'Family brokerage' },
+  ])
+  assert.equal(labels('U0001234'), 'Individual account (••••1234)')
+  assert.equal(labels('U0004321'), 'Individual account (••••4321)')
+  assert.equal(labels('U0000003'), 'Family brokerage')
+  assert.equal(labels('U0000009'), '••••0009', 'an account the report does not show: its masked ID')
 })
 
 test('a query without Account Information fails discover naming the section', () => {
