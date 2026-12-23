@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FlexQueryResponse queryName="Goaldy" type="AF">
+<FlexStatements count="2">
+<FlexStatement accountId="U0000001" fromDate="20261101" toDate="20261130" period="LastMonth" whenGenerated="20261201;083000">
+<AccountInformation accountId="U0000001" acctAlias="Family brokerage" currency="USD" customerType="Individual" />
+<EquitySummaryInBase>
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261102" cash="3169.21" stock="3500.00" dividendAccruals="0.00" interestAccruals="0.42" total="6669.63" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261103" cash="3169.21" stock="3512.34" dividendAccruals="0.00" interestAccruals="0.42" total="6681.97" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261104" cash="3169.21" stock="3524.68" dividendAccruals="0.00" interestAccruals="0.42" total="6694.31" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261105" cash="3169.21" stock="3537.02" dividendAccruals="0.00" interestAccruals="0.42" total="6706.65" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261106" cash="3169.21" stock="3549.36" dividendAccruals="0.00" interestAccruals="0.42" total="6718.99" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261109" cash="3169.21" stock="3561.70" dividendAccruals="0.00" interestAccruals="0.42" total="6731.33" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261110" cash="3169.21" stock="3574.04" dividendAccruals="0.00" interestAccruals="0.42" total="6743.67" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261111" cash="3169.21" stock="3586.38" dividendAccruals="0.00" interestAccruals="0.42" total="6756.01" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261112" cash="3169.21" stock="3598.72" dividendAccruals="0.00" interestAccruals="0.42" total="6768.35" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261113" cash="3169.21" stock="3611.06" dividendAccruals="0.00" interestAccruals="0.42" total="6780.69" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261116" cash="3169.21" stock="3623.40" dividendAccruals="0.00" interestAccruals="0.42" total="6793.03" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261117" cash="3169.21" stock="3635.74" dividendAccruals="0.00" interestAccruals="0.42" total="6805.37" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261118" cash="3169.21" stock="3648.08" dividendAccruals="0.00" interestAccruals="0.42" total="6817.71" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261119" cash="3169.21" stock="3660.42" dividendAccruals="0.00" interestAccruals="0.42" total="6830.05" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261120" cash="3169.21" stock="3672.76" dividendAccruals="0.00" interestAccruals="0.42" total="6842.39" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261123" cash="3169.21" stock="3685.10" dividendAccruals="0.00" interestAccruals="0.42" total="6854.73" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261124" cash="3169.21" stock="3697.44" dividendAccruals="0.00" interestAccruals="0.42" total="6867.07" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261125" cash="3169.21" stock="3709.78" dividendAccruals="0.00" interestAccruals="0.42" total="6879.41" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261126" cash="3169.21" stock="3722.12" dividendAccruals="0.00" interestAccruals="0.42" total="6891.75" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261127" cash="3169.21" stock="3734.46" dividendAccruals="0.00" interestAccruals="0.42" total="6904.09" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20261130" cash="3169.21" stock="3746.80" dividendAccruals="3.75" interestAccruals="0.42" total="6920.18" />
+</EquitySummaryInBase>
+<CashReport>
+<CashReportCurrency accountId="U0000001" currency="BASE_SUMMARY" levelOfDetail="BaseCurrency" endingCash="3169.21" />
+<CashReportCurrency accountId="U0000001" currency="USD" levelOfDetail="Currency" endingCash="2084.21" />
+<CashReportCurrency accountId="U0000001" currency="EUR" levelOfDetail="Currency" endingCash="1000.00" />
+</CashReport>
+<OpenPositions>
+<OpenPosition accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME WIDGETS INC" conid="100000001" isin="US0000000101" listingExchange="NASDAQ" reportDate="20261130" position="10" markPrice="151.4" positionValue="1514" costBasisMoney="1503.00" side="Long" levelOfDetail="SUMMARY" />
+<OpenPosition accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="ETF" symbol="GLBX" description="GLOBEX WORLD EQUITY ETF" conid="100000002" isin="US0000000202" listingExchange="ARCA" reportDate="20261130" position="25.5" markPrice="80.10" positionValue="2042.55" costBasisMoney="1990.123456" side="Long" levelOfDetail="SUMMARY" />
+</OpenPositions>
+<Trades>
+<Trade accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME WIDGETS INC" conid="100000001" isin="US0000000101" listingExchange="NASDAQ" transactionID="9000000101" tradeID="8000000101" ibExecID="0000a001.0001.01.01" dateTime="20261103;101500" tradeDate="20261103" buySell="BUY" quantity="4" tradePrice="150.25" proceeds="-601" ibCommission="-0.4" ibCommissionCurrency="USD" netCash="-601.4" notes="P" openCloseIndicator="O" transactionType="ExchTrade" levelOfDetail="EXECUTION" />
+<Trade accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME WIDGETS INC" conid="100000001" isin="US0000000101" listingExchange="NASDAQ" transactionID="9000000102" tradeID="8000000102" ibExecID="0000a001.0002.01.01" dateTime="20261103;101501" tradeDate="20261103" buySell="BUY" quantity="6" tradePrice="150.25" proceeds="-901.5" ibCommission="-0.6" ibCommissionCurrency="USD" netCash="-902.1" notes="P" openCloseIndicator="O" transactionType="ExchTrade" levelOfDetail="EXECUTION" />
+<Trade accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="ETF" symbol="GLBX" description="GLOBEX WORLD EQUITY ETF" conid="100000002" isin="US0000000202" listingExchange="ARCA" transactionID="9000000103" tradeID="8000000103" ibExecID="0000a001.0003.01.01" dateTime="20261120;093000" tradeDate="20261120" buySell="BUY" quantity="0.4994" tradePrice="80.10" proceeds="-40.00194" ibCommission="0" ibCommissionCurrency="USD" netCash="-40.00194" notes="R" openCloseIndicator="O" transactionType="ExchTrade" levelOfDetail="EXECUTION" />
+<Trade accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="CASH" subCategory="" symbol="EUR.USD" description="EUR.USD" conid="100000009" isin="" listingExchange="" transactionID="9000000104" tradeID="8000000104" ibExecID="0000a001.0004.01.01" dateTime="20261110;140000" tradeDate="20261110" buySell="BUY" quantity="1000" tradePrice="1.0850" proceeds="-1085" ibCommission="-2" ibCommissionCurrency="USD" netCash="-1087" notes="" openCloseIndicator="" transactionType="ExchTrade" levelOfDetail="EXECUTION" />
+</Trades>
+<CashTransactions>
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="" symbol="" description="CASH RECEIPTS / ELECTRONIC FUND TRANSFERS" conid="" isin="" dateTime="20261102" settleDate="20261102" reportDate="20261102" amount="5000" type="Deposits/Withdrawals" transactionID="9000000201" actionID="" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="" symbol="" description="DISBURSEMENT INITIATED BY HOUSEHOLD" conid="" isin="" dateTime="20261124" settleDate="20261124" reportDate="20261124" amount="-1200" type="Deposits/Withdrawals" transactionID="9000000202" actionID="" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="ACME" description="ACME(US0000000101) CASH DIVIDEND USD 1.25 PER SHARE (Ordinary Dividend)" conid="100000001" isin="US0000000101" dateTime="20261116;202000" settleDate="20261116" reportDate="20261116" amount="12.50" type="Dividends" transactionID="9000000203" actionID="7000000001" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="ACME" description="ACME(US0000000101) CASH DIVIDEND USD 1.25 PER SHARE - US TAX" conid="100000001" isin="US0000000101" dateTime="20261116;202000" settleDate="20261116" reportDate="20261116" amount="-1.88" type="Withholding Tax" transactionID="9000000204" actionID="7000000001" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="GLBX" description="GLBX(US0000000202) CASH DIVIDEND USD 1.5687 PER SHARE (Ordinary Dividend)" conid="100000002" isin="US0000000202" dateTime="20261120;202000" settleDate="20261120" reportDate="20261120" amount="40.00194" type="Dividends" transactionID="9000000205" actionID="7000000002" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="" symbol="" description="USD CREDIT INT FOR OCT-2026" conid="" isin="" dateTime="20261103" settleDate="20261103" reportDate="20261103" amount="3.21" type="Broker Interest Received" transactionID="9000000206" actionID="" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000001" currency="EUR" fxRateToBase="1.0850" assetCategory="" symbol="" description="EUR DEBIT INT FOR OCT-2026" conid="" isin="" dateTime="20261103" settleDate="20261103" reportDate="20261103" amount="-0.45" type="Broker Interest Paid" transactionID="9000000207" actionID="" levelOfDetail="DETAIL" />
+</CashTransactions>
+</FlexStatement>
+<FlexStatement accountId="U0000002" fromDate="20261101" toDate="20261130" period="LastMonth" whenGenerated="20261201;083000">
+<AccountInformation accountId="U0000002" acctAlias="" currency="USD" customerType="Individual" />
+<EquitySummaryInBase>
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261102" cash="850.00" stock="1600.00" dividendAccruals="0.00" interestAccruals="0.42" total="2450.42" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261103" cash="850.00" stock="1596.79" dividendAccruals="0.00" interestAccruals="0.42" total="2447.21" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261104" cash="850.00" stock="1593.58" dividendAccruals="0.00" interestAccruals="0.42" total="2444.00" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261105" cash="850.00" stock="1590.37" dividendAccruals="0.00" interestAccruals="0.42" total="2440.79" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261106" cash="850.00" stock="1587.16" dividendAccruals="0.00" interestAccruals="0.42" total="2437.58" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261109" cash="850.00" stock="1583.95" dividendAccruals="0.00" interestAccruals="0.42" total="2434.37" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261110" cash="850.00" stock="1580.74" dividendAccruals="0.00" interestAccruals="0.42" total="2431.16" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261111" cash="850.00" stock="1577.53" dividendAccruals="0.00" interestAccruals="0.42" total="2427.95" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261112" cash="850.00" stock="1574.32" dividendAccruals="0.00" interestAccruals="0.42" total="2424.74" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261113" cash="850.00" stock="1571.11" dividendAccruals="0.00" interestAccruals="0.42" total="2421.53" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261116" cash="850.00" stock="1567.90" dividendAccruals="0.00" interestAccruals="0.42" total="2418.32" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261117" cash="850.00" stock="1564.69" dividendAccruals="0.00" interestAccruals="0.42" total="2415.11" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261118" cash="850.00" stock="1561.48" dividendAccruals="0.00" interestAccruals="0.42" total="2411.90" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261119" cash="850.00" stock="1558.27" dividendAccruals="0.00" interestAccruals="0.42" total="2408.69" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261120" cash="850.00" stock="1555.06" dividendAccruals="0.00" interestAccruals="0.42" total="2405.48" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261123" cash="850.00" stock="1551.85" dividendAccruals="0.00" interestAccruals="0.42" total="2402.27" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261124" cash="850.00" stock="1548.64" dividendAccruals="0.00" interestAccruals="0.42" total="2399.06" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261125" cash="850.00" stock="1545.43" dividendAccruals="0.00" interestAccruals="0.42" total="2395.85" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261126" cash="850.00" stock="1542.22" dividendAccruals="0.00" interestAccruals="0.42" total="2392.64" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261127" cash="850.00" stock="1539.01" dividendAccruals="0.00" interestAccruals="0.42" total="2389.43" />
+<EquitySummaryByReportDateInBase accountId="U0000002" currency="USD" reportDate="20261130" cash="850.00" stock="1535.80" dividendAccruals="3.75" interestAccruals="0.42" total="2389.97" />
+</EquitySummaryInBase>
+<CashReport>
+<CashReportCurrency accountId="U0000002" currency="BASE_SUMMARY" levelOfDetail="BaseCurrency" endingCash="850.00" />
+<CashReportCurrency accountId="U0000002" currency="USD" levelOfDetail="Currency" endingCash="850.00" />
+<CashReportCurrency accountId="U0000002" currency="EUR" levelOfDetail="Currency" endingCash="0.00" />
+</CashReport>
+<OpenPositions>
+<OpenPosition accountId="U0000002" currency="EUR" fxRateToBase="1.0850" assetCategory="STK" subCategory="COMMON" symbol="INIT" description="INITECH AG" conid="100000003" isin="DE0000000303" listingExchange="IBIS" reportDate="20261130" position="30" markPrice="42.15" positionValue="1264.5" costBasisMoney="1230.00" side="Long" levelOfDetail="SUMMARY" />
+<OpenPosition accountId="U0000002" currency="USD" fxRateToBase="1" assetCategory="OPT" subCategory="C" symbol="ACME  261218C00200000" description="ACME 18DEC26 200 C" conid="100000004" isin="" listingExchange="CBOE" reportDate="20261130" position="1" markPrice="3.2" positionValue="320" costBasisMoney="290.65" side="Long" levelOfDetail="SUMMARY" />
+</OpenPositions>
+<Trades>
+<Trade accountId="U0000002" currency="EUR" fxRateToBase="1.0850" assetCategory="STK" subCategory="COMMON" symbol="INIT" description="INITECH AG" conid="100000003" isin="DE0000000303" listingExchange="IBIS" transactionID="9000000301" tradeID="8000000301" ibExecID="0000b001.0001.01.01" dateTime="20261105;091500" tradeDate="20261105" buySell="BUY" quantity="30" tradePrice="41" proceeds="-1230" ibCommission="-1.25" ibCommissionCurrency="EUR" netCash="-1231.25" notes="" openCloseIndicator="O" transactionType="ExchTrade" levelOfDetail="EXECUTION" />
+</Trades>
+<CashTransactions>
+<CashTransaction accountId="U0000002" currency="EUR" fxRateToBase="1.0850" assetCategory="" symbol="" description="CASH RECEIPTS / ELECTRONIC FUND TRANSFERS" conid="" isin="" dateTime="20261104" settleDate="20261104" reportDate="20261104" amount="1250" type="Deposits/Withdrawals" transactionID="9000000401" actionID="" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000002" currency="EUR" fxRateToBase="1.0850" assetCategory="STK" symbol="INIT" description="INIT(DE0000000303) CASH DIVIDEND EUR 0.50 PER SHARE (Ordinary Dividend)" conid="100000003" isin="DE0000000303" dateTime="20261125;202000" settleDate="20261125" reportDate="20261125" amount="15.00" type="Dividends" transactionID="9000000402" actionID="7000000003" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000002" currency="EUR" fxRateToBase="1.0850" assetCategory="STK" symbol="INIT" description="INIT(DE0000000303) CASH DIVIDEND EUR 0.50 PER SHARE - DE TAX" conid="100000003" isin="DE0000000303" dateTime="20261125;202000" settleDate="20261125" reportDate="20261125" amount="-3.96" type="Withholding Tax" transactionID="9000000403" actionID="7000000003" levelOfDetail="DETAIL" />
+<CashTransaction accountId="U0000002" currency="USD" fxRateToBase="1" assetCategory="" symbol="" description="USD CREDIT INT FOR OCT-2026" conid="" isin="" dateTime="20261103" settleDate="20261103" reportDate="20261103" amount="0.07" type="Broker Interest Received" transactionID="9000000404" actionID="" levelOfDetail="DETAIL" />
+</CashTransactions>
+</FlexStatement>
+</FlexStatements>
+</FlexQueryResponse>

@@ -33,6 +33,10 @@ Then, in `plugins/my-bank/`:
 | `icon.png` | a PNG, at most 256 px a side and 64 kB |
 | `package.json` | `name`; leave the rest. Every dependency is pinned to one exact version |
 
+Every plugin folder holds one `CLAUDE.md`, its design log: what the plugin does, what was learned
+about the provider, the decisions and their reasons, the plan and the open questions. It carries the
+context from one working session to the next, for a person or an agent. Nothing personal goes in it.
+
 ## The manifest
 
 ```json

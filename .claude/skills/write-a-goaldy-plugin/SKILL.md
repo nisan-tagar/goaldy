@@ -10,6 +10,13 @@ You are building a plugin in this repository: a folder `plugins/<id>/` that beco
 `docs/plugins/authoring.md`; the review it must pass is `docs/plugins/review.md`. Read both
 once before you start.
 
+## The design log
+
+`plugins/<id>/CLAUDE.md` is the plugin's design log. Read it before anything else in the folder.
+When you finish a session, add a dated line under Log and update the sections you changed: what was
+learned about the provider, the decisions and why, the plan, the open questions. Nothing personal
+goes in it.
+
 ## Never
 
 - Never read, copy or ask for the person's ledger, balances or real account numbers. Tests use
