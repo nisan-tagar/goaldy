@@ -2,7 +2,6 @@
 title: Accounts
 description: Account types, valuations as of a date, balance owed, property equity and the check-in.
 sidebar: { order: 2 }
-sources: [closed:docs/areas/accounts/README.md, closed:docs/areas/accounts/account-types-and-basis.md, closed:docs/areas/accounts/account-view.md, closed:docs/areas/accounts/accounts-page.md, closed:docs/areas/accounts/balance-check-in.md, closed:docs/areas/accounts/valuations.md, closed:docs/areas/accounts/holdings.md, closed:docs/areas/net-worth/loans.md, closed:docs/areas/net-worth/provenance.md]
 verified: v13.0.0
 ---
 

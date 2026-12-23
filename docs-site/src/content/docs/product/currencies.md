@@ -2,7 +2,6 @@
 title: Currencies
 description: Each account's own currency, the base currency, and exchange rates.
 sidebar: { order: 6 }
-sources: [closed:docs/areas/money/README.md, closed:docs/areas/money/base-currency.md, closed:docs/areas/money/fx-rates.md, closed:docs/areas/money/decisions/missing-rate-refuses.md, closed:docs/areas/product/audience.md]
 verified: v13.0.0
 ---
 

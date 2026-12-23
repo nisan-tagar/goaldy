@@ -2,7 +2,6 @@
 title: How Goaldy tells rows apart
 description: What makes two rows the same, what a re-import or a re-sync does, what a plugin may replace, and what happens before History from.
 sidebar: { order: 5 }
-sources: [closed:docs/areas/transactions/ledger.md, closed:docs/areas/transactions/decisions/identity-is-derived-not-stored.md, closed:docs/areas/import-export/import-pipeline.md, closed:docs/areas/platform/plugins/feed-writes.md, closed:docs/areas/platform/plugins/feed-transactions.md, closed:docs/areas/platform/plugins/links.md, closed:docs/areas/accounts/README.md, closed:docs/areas/accounts/holdings.md, closed:docs/areas/accounts/valuations.md, closed:docs/areas/transfers/reconciliation.md]
 verified: v13.0.0
 ---
 

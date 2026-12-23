@@ -2,7 +2,6 @@
 title: Overview and reports
 description: The Overview, Cash flow, Net worth and Compare periods.
 sidebar: { order: 7 }
-sources: [closed:docs/areas/metrics/README.md, closed:docs/areas/metrics/overview.md, closed:docs/areas/metrics/reports.md, closed:docs/areas/metrics/trends.md, closed:docs/areas/net-worth/README.md, closed:docs/areas/net-worth/net-worth-report.md, closed:docs/areas/net-worth/decisions/ratios-carry-no-verdict.md, closed:docs/areas/net-worth/decisions/no-return-figure.md]
 verified: v13.0.0
 ---
 

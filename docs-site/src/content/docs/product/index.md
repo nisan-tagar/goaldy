@@ -2,7 +2,6 @@
 title: Product
 description: What Goaldy is, the rule that it shows a dash rather than invent a figure, and what it does not do.
 sidebar: { label: Overview, order: 1 }
-sources: [closed:docs/areas/product/README.md, closed:docs/areas/product/principles.md, closed:docs/areas/product/non-goals.md, closed:docs/areas/product/vocabulary.md, closed:docs/areas/product/audience.md]
 verified: v13.0.0
 ---
 

@@ -2,7 +2,7 @@
 title: Back up and restore
 description: Daily backups inside Goaldy, a copy off the machine, and restore.
 sidebar: { order: 4 }
-sources: [public:docs/quickstart.md, closed:docs/areas/import-export/backups.md]
+sources: [public:docs/quickstart.md]
 verified: v13.0.0
 ---
 

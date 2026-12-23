@@ -2,7 +2,6 @@
 title: Languages and mobile
 description: English and Hebrew, right to left, and Goaldy on a phone.
 sidebar: { order: 13 }
-sources: [closed:docs/areas/ui/README.md, closed:docs/areas/ui/mobile.md, closed:docs/areas/ui/rtl.md, closed:docs/areas/ui/i18n.md, closed:docs/areas/product/audience.md, closed:docs/areas/accounts/account-view.md, closed:docs/areas/import-export/import-page.md]
 verified: v13.0.0
 ---
 

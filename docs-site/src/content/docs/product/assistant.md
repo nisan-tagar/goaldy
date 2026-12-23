@@ -2,7 +2,6 @@
 title: Assistant
 description: The in-app chat with your own key, and the proposals you apply.
 sidebar: { order: 11 }
-sources: [closed:docs/areas/ai/README.md, closed:docs/areas/ai/chat.md, closed:docs/areas/ai/proposals.md, closed:docs/areas/ai/mcp.md, closed:docs/areas/transactions/categorization.md]
 verified: v13.0.0
 ---
 

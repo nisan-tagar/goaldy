@@ -2,7 +2,7 @@
 title: Security
 description: TLS with a reverse proxy, two-factor authentication and its key, and what to do when locked out.
 sidebar: { order: 6 }
-sources: [public:docs/quickstart.md, public:docker-compose.yml, closed:docs/areas/platform/auth.md]
+sources: [public:docs/quickstart.md, public:docker-compose.yml]
 verified: v13.0.0
 ---
 

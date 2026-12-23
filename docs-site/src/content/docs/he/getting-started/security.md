@@ -2,7 +2,7 @@
 title: אבטחה
 description: TLS עם reverse proxy, אימות דו־שלבי והמפתח שלו, ומה עושים כשננעלים בחוץ.
 sidebar: { order: 6 }
-sources: [public:docs-site/src/content/docs/getting-started/security.md, public:docs/quickstart.md, public:docker-compose.yml, closed:docs/areas/platform/auth.md]
+sources: [public:docs-site/src/content/docs/getting-started/security.md, public:docs/quickstart.md, public:docker-compose.yml]
 verified: v13.0.0
 ---
 

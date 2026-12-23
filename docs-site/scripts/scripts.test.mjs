@@ -44,8 +44,8 @@ test('a synced page takes its title from the first heading, and fences are not r
 });
 
 test('the command check reads sources and fenced lines', () => {
-  const md = '---\ntitle: T\nsources: [public:a.md, closed:x.md, public:docs-site/en.md]\n---\n\n```bash\ndocker compose up -d\n```\n\n   ```\n   goaldy.example.com {\n   ```\n';
-  assert.deepEqual(sourcesOf(md), ['public:a.md', 'closed:x.md', 'public:docs-site/en.md']);
+  const md = '---\ntitle: T\nsources: [public:a.md, generated:x, public:docs-site/en.md]\n---\n\n```bash\ndocker compose up -d\n```\n\n   ```\n   goaldy.example.com {\n   ```\n';
+  assert.deepEqual(sourcesOf(md), ['public:a.md', 'generated:x', 'public:docs-site/en.md']);
   assert.deepEqual(fencedLines(md).map((l) => l.text), ['docker compose up -d', 'goaldy.example.com {']);
   const read = (p) => ({ 'a.md': 'run `docker compose up -d`\ngoaldy.example.com {', 'docs-site/en.md': '' })[p] ?? null;
   assert.deepEqual(checkPage(md, read), []);

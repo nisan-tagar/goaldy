@@ -2,7 +2,7 @@
 title: איך Goaldy מבחין בין שורות
 description: מה הופך שתי שורות לאותה שורה, מה עושים ייבוא חוזר או סנכרון חוזר, מה תוסף רשאי להחליף, ומה קורה לפני "היסטוריה מתאריך".
 sidebar: { order: 5 }
-sources: [public:docs-site/src/content/docs/product/how-goaldy-tells-rows-apart.md, closed:docs/areas/transactions/ledger.md, closed:docs/areas/import-export/import-pipeline.md, closed:docs/areas/platform/plugins/feed-writes.md, closed:docs/areas/platform/plugins/feed-transactions.md, closed:docs/areas/platform/plugins/links.md, closed:docs/areas/accounts/holdings.md, closed:docs/areas/accounts/valuations.md, closed:docs/areas/transfers/reconciliation.md]
+sources: [public:docs-site/src/content/docs/product/how-goaldy-tells-rows-apart.md]
 verified: v13.0.0
 ---
 

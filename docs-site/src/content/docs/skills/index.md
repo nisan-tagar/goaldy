@@ -2,7 +2,7 @@
 title: Claude skills
 description: What agentic first means here, how to get the skills, and what every skill refuses.
 sidebar: { label: Overview, order: 1 }
-sources: [public:.claude/skills/write-a-goaldy-plugin/SKILL.md, public:.claude/skills/review-a-goaldy-plugin/SKILL.md, public:README.md, closed:docs/work/public-site/spec.md]
+sources: [public:.claude/skills/write-a-goaldy-plugin/SKILL.md, public:.claude/skills/review-a-goaldy-plugin/SKILL.md, public:README.md]
 verified: v13.0.0
 ---
 

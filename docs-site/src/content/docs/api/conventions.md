@@ -2,7 +2,6 @@
 title: Conventions
 description: List and error shapes, status codes, dates, currencies and replays.
 sidebar: { order: 3 }
-sources: [closed:docs/areas/platform/api.md, closed:docs/areas/transactions/ledger.md, closed:docs/areas/platform/auth.md, closed:docs/areas/platform/recovery.md]
 verified: v13.0.0
 ---
 

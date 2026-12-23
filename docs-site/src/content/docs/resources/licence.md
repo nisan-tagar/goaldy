@@ -2,7 +2,7 @@
 title: Licence
 description: The terms of the app and of this repository.
 sidebar: { order: 4 }
-sources: [public:LICENSE, public:LICENSE-MIT, public:README.md, closed:docs/areas/product/decisions/closed-source-free-to-self-host.md]
+sources: [public:LICENSE, public:LICENSE-MIT, public:README.md]
 verified: v13.0.0
 ---
 

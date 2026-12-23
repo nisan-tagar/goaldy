@@ -2,7 +2,6 @@
 title: Import and export
 description: The importer, export, backups, restore and the two wipes.
 sidebar: { order: 10 }
-sources: [closed:docs/areas/import-export/README.md, closed:docs/areas/import-export/import-page.md, closed:docs/areas/import-export/import-pipeline.md, closed:docs/areas/import-export/import-history.md, closed:docs/areas/import-export/export.md, closed:docs/areas/import-export/backups.md, closed:docs/areas/import-export/restore.md, closed:docs/areas/import-export/danger-zone.md]
 verified: v13.0.0
 ---
 

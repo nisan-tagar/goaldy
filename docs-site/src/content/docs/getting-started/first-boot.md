@@ -2,7 +2,7 @@
 title: First boot
 description: The setup token, the three steps of /setup, the API token and inviting members.
 sidebar: { order: 2 }
-sources: [closed:docs/areas/platform/auth.md, public:docs/quickstart.md]
+sources: [public:docs/quickstart.md]
 verified: v13.0.0
 ---
 

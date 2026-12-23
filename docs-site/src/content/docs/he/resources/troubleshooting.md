@@ -2,7 +2,7 @@
 title: פתרון בעיות
 description: אסימון ההגדרה לא מופיע, מסך השחזור בהפעלה, תיקיית תוספים שנדחית, ההדגמה שישנה.
 sidebar: { order: 2 }
-sources: [public:docs-site/src/content/docs/resources/troubleshooting.md, public:docs/quickstart.md, public:docs/plugins/install.md, closed:docs/areas/platform/auth.md, closed:docs/areas/platform/recovery.md]
+sources: [public:docs-site/src/content/docs/resources/troubleshooting.md, public:docs/quickstart.md, public:docs/plugins/install.md]
 verified: v13.0.0
 ---
 

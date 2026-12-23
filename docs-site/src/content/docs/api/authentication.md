@@ -2,7 +2,7 @@
 title: Authentication
 description: The API token, the Authorization header and the session cookie.
 sidebar: { order: 2 }
-sources: [closed:docs/areas/platform/auth.md, closed:docs/areas/platform/api.md, public:docs/quickstart.md]
+sources: [public:docs/quickstart.md]
 verified: v13.0.0
 ---
 

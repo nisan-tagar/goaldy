@@ -2,7 +2,6 @@
 title: Transfers
 description: Pairs of rows between your accounts, and reconciliation.
 sidebar: { order: 4 }
-sources: [closed:docs/areas/transfers/README.md, closed:docs/areas/transfers/transfer-pairs.md, closed:docs/areas/transfers/reconciliation.md, closed:docs/areas/transactions/review.md, closed:docs/areas/product/vocabulary.md]
 verified: v13.0.0
 ---
 

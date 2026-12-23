@@ -2,7 +2,6 @@
 title: API
 description: Tokens, conventions, the reference and MCP.
 sidebar: { label: Overview, order: 1 }
-sources: [closed:docs/areas/platform/api.md, closed:docs/areas/ai/mcp.md]
 verified: v13.0.0
 ---
 

@@ -2,7 +2,7 @@
 title: גיבוי ושחזור
 description: גיבויים יומיים בתוך Goaldy, עותק מחוץ למחשב, ושחזור.
 sidebar: { order: 4 }
-sources: [public:docs-site/src/content/docs/getting-started/backups.md, public:docs/quickstart.md, closed:docs/areas/import-export/backups.md]
+sources: [public:docs-site/src/content/docs/getting-started/backups.md, public:docs/quickstart.md]
 verified: v13.0.0
 ---
 

@@ -2,7 +2,6 @@
 title: Plan
 description: Verdicts, the life timeline, What if, goals, the safety net and retirement.
 sidebar: { order: 9 }
-sources: [closed:docs/areas/plan/README.md, closed:docs/areas/plan/plan-page.md, closed:docs/areas/plan/goals.md, closed:docs/areas/plan/emergency-fund.md, closed:docs/areas/plan/retirement.md, closed:docs/areas/plan/assumptions.md, closed:docs/areas/plan/decisions/savings-defaults-to-actual.md]
 verified: v13.0.0
 ---
 

@@ -2,7 +2,7 @@
 title: המוצר
 description: מה זה Goaldy, הכלל שהוא מציג קו במקום להמציא נתון, ומה הוא לא עושה.
 sidebar: { label: סקירה, order: 1 }
-sources: [public:docs-site/src/content/docs/product/index.md, closed:docs/areas/product/README.md, closed:docs/areas/product/principles.md, closed:docs/areas/product/non-goals.md, closed:docs/areas/product/vocabulary.md, closed:docs/areas/product/audience.md]
+sources: [public:docs-site/src/content/docs/product/index.md]
 verified: v13.0.0
 ---
 

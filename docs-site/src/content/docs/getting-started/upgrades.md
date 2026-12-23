@@ -2,7 +2,7 @@
 title: Upgrades
 description: Pin a version, move to a new one, and what Recovery is when a release changes the database format.
 sidebar: { order: 5 }
-sources: [public:docs/quickstart.md, public:docs/plugins/install.md, closed:docs/areas/platform/deploy.md, closed:docs/areas/platform/recovery.md]
+sources: [public:docs/quickstart.md, public:docs/plugins/install.md]
 verified: v13.0.0
 ---
 

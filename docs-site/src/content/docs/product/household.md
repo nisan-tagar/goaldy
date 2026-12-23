@@ -2,7 +2,6 @@
 title: Household
 description: Members, sign-in, two-factor, sessions and notifications.
 sidebar: { order: 12 }
-sources: [closed:docs/areas/platform/auth.md, closed:docs/areas/platform/notifications.md, closed:docs/areas/product/audience.md]
 verified: v13.0.0
 ---
 

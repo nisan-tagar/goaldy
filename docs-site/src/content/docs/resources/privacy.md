@@ -2,7 +2,7 @@
 title: Privacy
 description: What leaves your machine, and when.
 sidebar: { order: 3 }
-sources: [closed:apps/web/lib/server/fx.ts, closed:apps/web/lib/server/plugins/catalogue.ts, closed:apps/web/lib/server/ai/models.ts, closed:apps/web/lib/server/mailer.ts, closed:apps/web/lib/server/notifications/channels.ts, closed:apps/web/lib/server/recap/runner.ts, closed:packages/plugin-host/src/installer.ts, closed:docs/areas/platform/plugins/catalogue.md, public:docs/plugins/install.md, public:docs/plugins/review.md, public:LICENSE]
+sources: [public:docs/plugins/install.md, public:docs/plugins/review.md, public:LICENSE]
 verified: v13.0.0
 ---
 

@@ -2,7 +2,6 @@
 title: MCP
 description: Point an MCP client at your Goaldy, and the tools it gets.
 sidebar: { order: 5 }
-sources: [closed:docs/areas/ai/mcp.md, closed:docs/areas/platform/auth.md]
 verified: v13.0.0
 ---
 

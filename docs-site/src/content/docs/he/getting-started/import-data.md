@@ -2,7 +2,7 @@
 title: הכנסת נתונים
 description: הייבוא, בדיקת היתרות, ה־API להזנת תנועות והתוספים.
 sidebar: { order: 3 }
-sources: [public:docs-site/src/content/docs/getting-started/import-data.md, closed:docs/areas/import-export/README.md, closed:docs/areas/import-export/import-page.md, closed:docs/areas/accounts/balance-check-in.md, closed:docs/areas/transactions/ledger.md, public:docs/quickstart.md]
+sources: [public:docs-site/src/content/docs/getting-started/import-data.md, public:docs/quickstart.md]
 verified: v13.0.0
 ---
 

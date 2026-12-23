@@ -2,7 +2,7 @@
 title: הפעלה ראשונה
 description: אסימון ההגדרה, שלושת השלבים של ‎/setup, אסימון ה־API והזמנת חברי משק הבית.
 sidebar: { order: 2 }
-sources: [public:docs-site/src/content/docs/getting-started/first-boot.md, closed:docs/areas/platform/auth.md, public:docs/quickstart.md]
+sources: [public:docs-site/src/content/docs/getting-started/first-boot.md, public:docs/quickstart.md]
 verified: v13.0.0
 ---
 

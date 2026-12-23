@@ -2,7 +2,7 @@
 title: שדרוגים
 description: נעילת גרסה, מעבר לגרסה חדשה, ומה זה מסך השחזור כשגרסה משנה את מבנה מסד הנתונים.
 sidebar: { order: 5 }
-sources: [public:docs-site/src/content/docs/getting-started/upgrades.md, public:docs/quickstart.md, public:docs/plugins/install.md, closed:docs/areas/platform/deploy.md, closed:docs/areas/platform/recovery.md]
+sources: [public:docs-site/src/content/docs/getting-started/upgrades.md, public:docs/quickstart.md, public:docs/plugins/install.md]
 verified: v13.0.0
 ---
 

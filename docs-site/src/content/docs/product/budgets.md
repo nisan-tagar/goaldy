@@ -2,7 +2,6 @@
 title: Budgets
 description: Tag budgets, how they are judged, and the recommendation.
 sidebar: { order: 8 }
-sources: [closed:docs/areas/budgets/README.md, closed:docs/areas/budgets/budgets-page.md, closed:docs/areas/budgets/budget-kinds.md, closed:docs/areas/budgets/budget-recommendation.md, closed:docs/areas/budgets/tag-budgets.md]
 verified: v13.0.0
 ---
 

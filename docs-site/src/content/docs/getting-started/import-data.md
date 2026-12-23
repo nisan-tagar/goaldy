@@ -2,7 +2,7 @@
 title: Get your data in
 description: The importer, the Balance check-in, the ingest API and plugins.
 sidebar: { order: 3 }
-sources: [closed:docs/areas/import-export/README.md, closed:docs/areas/import-export/import-page.md, closed:docs/areas/accounts/balance-check-in.md, closed:docs/areas/transactions/ledger.md, public:docs/quickstart.md]
+sources: [public:docs/quickstart.md]
 verified: v13.0.0
 ---
 

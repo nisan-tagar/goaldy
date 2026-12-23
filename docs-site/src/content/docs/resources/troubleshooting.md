@@ -2,7 +2,7 @@
 title: Troubleshooting
 description: The setup token not shown, Recovery on boot, a refused plugins folder, the sleeping demo.
 sidebar: { order: 2 }
-sources: [public:docs/quickstart.md, public:docs/plugins/install.md, closed:docs/areas/platform/auth.md, closed:docs/areas/platform/recovery.md]
+sources: [public:docs/quickstart.md, public:docs/plugins/install.md]
 verified: v13.0.0
 ---
 

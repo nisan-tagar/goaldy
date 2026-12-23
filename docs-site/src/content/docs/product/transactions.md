@@ -2,7 +2,6 @@
 title: Transactions
 description: The ledger, tags and splits, rules and Review.
 sidebar: { order: 3 }
-sources: [closed:docs/areas/transactions/README.md, closed:docs/areas/transactions/ledger.md, closed:docs/areas/transactions/transactions-view.md, closed:docs/areas/transactions/tags-and-splits.md, closed:docs/areas/transactions/categorization.md, closed:docs/areas/transactions/rules-engine.md, closed:docs/areas/transactions/review.md, closed:docs/areas/transactions/bulk-edit.md]
 verified: v13.0.0
 ---
 
