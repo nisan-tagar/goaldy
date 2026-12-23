@@ -14,7 +14,7 @@ export function minorDigits(currency: string): number {
     try {
       d = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
     } catch {
-      throw new PluginError('plugin-error', `"${currency.slice(0, 12)}" is not a currency code.`)
+      throw new PluginError('plugin-error', 'not_a_currency', { value: currency.slice(0, 12) })
     }
     digitsCache.set(currency, d)
   }

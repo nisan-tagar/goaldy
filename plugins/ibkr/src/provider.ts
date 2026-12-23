@@ -26,8 +26,8 @@ export interface ProviderDeps {
 function credentials(ctx: SyncContext): { token: string; queryId: string } {
   const text = (id: string) => { const v = ctx.settings[id]; return typeof v === 'string' ? v.trim() : '' }
   const token = text('token'), queryId = text('queryId')
-  if (token === '') throw new PluginError('sign-in', 'The Flex Web Service token is not set.')
-  if (queryId === '') throw new PluginError('sign-in', 'The Flex Query ID is not set.')
+  if (token === '') throw new PluginError('sign-in', 'token_not_set')
+  if (queryId === '') throw new PluginError('sign-in', 'query_id_not_set')
   return { token, queryId }
 }
 

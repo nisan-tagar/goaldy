@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { PluginError } from '@goaldy/sdk/plugin'
 import { fetchReport, makePacer, sleep } from '../src/flex.ts'
 import { buildReport } from './fixtures/build-report.ts'
+import { errorText } from './text.ts'
 
 const TOKEN = '123456789012345678901234'
 const QUERY = '987654'
@@ -112,7 +113,7 @@ test('a service fault is provider-down', async () => {
 })
 
 test('an unknown error code is provider-down and names the code', async () => {
-  await assert.rejects(fetchReport(options(fakeFetch([failed(1999, 'Something new.')]).fetch)), (e) => kind('provider-down')(e) && /1999/.test((e as Error).message))
+  await assert.rejects(fetchReport(options(fakeFetch([failed(1999, 'Something new.')]).fetch)), (e) => kind('provider-down')(e) && /1999/.test(errorText(e)))
 })
 
 test('no thrown message holds the token', async () => {

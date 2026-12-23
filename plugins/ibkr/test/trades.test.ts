@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { exact, parseReport, type FlexStatement, type Trade } from '../src/report.ts'
 import { tradesFor } from '../src/trades.ts'
+import { text } from './text.ts'
 
 const recorded = readFileSync(new URL('./fixtures/report.xml.txt', import.meta.url), 'utf8')
 const [one, two] = parseReport(recorded).statements as [FlexStatement, FlexStatement]
@@ -58,9 +59,9 @@ test('an option, a cancelled trade and a commission in a third currency are left
   const { trades, warnings } = tradesFor(with_(option, cancelled, third), FROM)
   assert.equal(trades.length, 0)
   assert.equal(warnings.length, 3)
-  assert.match(warnings[0]!, /ACME {2}261218C00200000 is an option/)
-  assert.match(warnings[1]!, /ACME.*9000000903/)
-  assert.match(warnings[2]!, /ACME.*GBP, neither the trade's currency \(USD\) nor USD/)
+  assert.match(text(warnings[0]!), /ACME {2}261218C00200000 is an option/)
+  assert.match(text(warnings[1]!), /ACME.*9000000903/)
+  assert.match(text(warnings[2]!), /ACME.*GBP, neither the trade's currency \(USD\) nor USD/)
 })
 
 test('a security first seen in a trade takes its kind from the trade\'s sub-category', () => {
@@ -76,9 +77,9 @@ test('a short sale and a buy to cover are left out with a warning', () => {
   const close = { ...base, transactionID: '9000000911', buySell: 'SELL', quantity: exact('-4'), openCloseIndicator: 'C' }
   const { trades, warnings } = tradesFor(with_(short, both, cover, close), FROM)
   assert.deepEqual(trades.map((t) => t.externalId), ['9000000911'])
-  assert.match(warnings[0]!, /9000000908.*short sale/)
-  assert.match(warnings[1]!, /9000000909.*short sale/)
-  assert.match(warnings[2]!, /9000000910.*covers a short sale/)
+  assert.match(text(warnings[0]!), /9000000908.*short sale/)
+  assert.match(text(warnings[1]!), /9000000909.*short sale/)
+  assert.match(text(warnings[2]!), /9000000910.*covers a short sale/)
 })
 
 test('a quantity and price keep every digit; more decimals than Goaldy holds is left out with a warning', () => {
@@ -86,7 +87,7 @@ test('a quantity and price keep every digit; more decimals than Goaldy holds is 
   const tiny = { ...base, transactionID: '9000000913', quantity: exact('0.00012345'), tradePrice: exact('0.0067123456') }
   const { trades, warnings } = tradesFor(with_(fine, tiny), FROM)
   assert.deepEqual(trades.map((t) => [t.request.quantity, t.request.price]), [[0.1234, 0.0067123456]])
-  assert.match(warnings[0]!, /9000000913.*0\.00012345 shares has more than the 6 decimals/)
+  assert.match(text(warnings[0]!), /9000000913.*0\.00012345 shares has more than the 6 decimals/)
 })
 
 test('a conversion that rounds to nothing is a warning, not silence', () => {
@@ -94,7 +95,7 @@ test('a conversion that rounds to nothing is a warning, not silence', () => {
   const dust = { ...fx, transactionID: '9000000914', quantity: exact('0.001'), proceeds: exact('-0.001085'), ibCommission: exact('0') }
   const { trades, warnings } = tradesFor(with_(dust), FROM)
   assert.equal(trades.length, 0)
-  assert.match(warnings[0]!, /9000000914.*less than one minor unit/)
+  assert.match(text(warnings[0]!), /9000000914.*less than one minor unit/)
 })
 
 test('a conversion whose base currency is the first of the pair is that leg, signed', () => {
@@ -110,7 +111,7 @@ test('a conversion between two other currencies is left out with a warning', () 
   const cross = { ...fx, transactionID: '9000000906', symbol: 'EUR.GBP', description: 'EUR.GBP', currency: 'GBP', fxRateToBase: exact('1.27') }
   const { trades, warnings } = tradesFor(with_(cross), FROM)
   assert.equal(trades.length, 0)
-  assert.match(warnings[0]!, /EUR\.GBP/)
+  assert.match(text(warnings[0]!), /EUR\.GBP/)
 })
 
 test('a fingerprint covers the economic fields only, never the security\'s name or kind', () => {
@@ -135,12 +136,12 @@ test('a cancellation and the one execution it matches are both left out, with a 
   const { trades, warnings } = tradesFor(with_(base, other, cancel), FROM)
   assert.deepEqual(trades.map((t) => t.externalId), ['9000000102'])
   assert.deepEqual(warnings.length, 1)
-  assert.match(warnings[0]!, /9000000101 .*cancelled by 9000000915/)
+  assert.match(text(warnings[0]!), /9000000101 .*cancelled by 9000000915/)
 })
 
 test('a cancellation matching no single execution stays a warning', () => {
   const cancel = { ...base, transactionID: '9000000916', tradeID: '8000000999', buySell: 'SELL (Ca.)' }
   const { trades, warnings } = tradesFor(with_(base, cancel), FROM)
   assert.deepEqual(trades.map((t) => t.externalId), ['9000000101'])
-  assert.match(warnings[0]!, /9000000916.*"SELL \(Ca\.\)"/)
+  assert.match(text(warnings[0]!), /9000000916.*"SELL \(Ca\.\)"/)
 })

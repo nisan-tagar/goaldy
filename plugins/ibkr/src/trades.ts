@@ -19,11 +19,12 @@ import { baseCurrencyOf } from './accounts.ts'
 import { planned, type PlannedTrade } from './fingerprint.ts'
 import { convertSum, decimal, decimalText, fitsGoaldyQuantity, product, QUANTITY_DECIMALS } from './money.ts'
 import { ONE, type Exact, type FlexStatement, type Trade } from './report.ts'
+import { msg, type Msg } from './messages.ts'
 import { leftOut, securityKind } from './securities.ts'
 
 export interface PlannedTrades {
   trades: PlannedTrade[]
-  warnings: string[]
+  warnings: Msg[]
 }
 
 const abs = (v: Exact): Exact => (v < 0n ? -v : v)
@@ -62,23 +63,24 @@ function cancelled(trades: Trade[]): { pairs: Map<Trade, Trade>; lone: Set<Trade
 export function tradesFor(statement: FlexStatement, from: string): PlannedTrades {
   const base = baseCurrencyOf(statement)
   const trades: PlannedTrade[] = []
-  const warnings: string[] = []
+  const warnings: Msg[] = []
   const { pairs } = cancelled(statement.trades)
 
   for (const t of statement.trades) {
     if (t.tradeDate < from) continue
     const kind = side(t)
-    const what = `${t.symbol} trade ${t.transactionID} on ${t.tradeDate}`
+    /** The trade's values in every warning about it: "ACME trade 9000000101 on 2026-11-20". */
+    const what = { symbol: t.symbol, id: t.transactionID, date: t.tradeDate }
     const cancel = pairs.get(t)
     if (cancel !== undefined) {
-      if (side(t) !== null) warnings.push(`${what} was cancelled by ${cancel.transactionID}: not logged.`)
+      if (side(t) !== null) warnings.push(msg('trade_cancelled', { ...what, by: cancel.transactionID }))
       continue
     }
-    if (kind === null) { warnings.push(`${what} is marked "${t.buySell}": left out.`); continue }
+    if (kind === null) { warnings.push(msg('trade_marked', { ...what, marked: t.buySell })); continue }
     if (t.quantity === 0n) continue
     const rate = commissionRate(t, base)
     if (rate === null) {
-      warnings.push(`${what} has its commission in ${t.ibCommissionCurrency}, neither the trade's currency (${t.currency}) nor ${base}, and the report gives no rate for it: left out.`)
+      warnings.push(msg('trade_commission_currency', { ...what, commission: t.ibCommissionCurrency, currency: t.currency, base }))
       continue
     }
     const commission: readonly [Exact, Exact] = [t.ibCommission, rate]
@@ -90,26 +92,26 @@ export function tradesFor(statement: FlexStatement, from: string): PlannedTrades
       const leg: readonly [Exact, Exact] | null = second === base && t.currency === base ? [t.proceeds, ONE]
         : first === base ? [shares, ONE]
         : null
-      if (leg === null) { warnings.push(`${what} converts between two currencies other than ${base}: left out.`); continue }
+      if (leg === null) { warnings.push(msg('conversion_no_base_leg', { ...what, base })); continue }
       const amount = convertSum([leg, commission], base)
-      if (amount === 0) { warnings.push(`${what} moves less than one minor unit of ${base}: not logged.`); continue }
+      if (amount === 0) { warnings.push(msg('conversion_too_small', { ...what, base })); continue }
       trades.push(planned({
         kind: 'fx', date: t.tradeDate, externalId: t.transactionID, amount,
         note: `${kind === 'buy' ? 'Buy' : 'Sell'} ${decimalText(abs(t.quantity))} ${t.symbol} at ${decimalText(t.tradePrice)}`,
-      }))
+      }, t.symbol))
       continue
     }
 
     const securityKindOf = securityKind(t.assetCategory, t.subCategory)
     if (securityKindOf === null) { warnings.push(leftOut(t.symbol, t.assetCategory)); continue }
-    if (kind === 'sell' && codes(t).includes('O')) { warnings.push(`${what} is a short sale: left out.`); continue }
-    if (kind === 'buy' && codes(t).includes('C')) { warnings.push(`${what} covers a short sale: left out.`); continue }
+    if (kind === 'sell' && codes(t).includes('O')) { warnings.push(msg('trade_short_sale', what)); continue }
+    if (kind === 'buy' && codes(t).includes('C')) { warnings.push(msg('trade_covers_short', what)); continue }
     if (!fitsGoaldyQuantity(t.quantity)) {
-      warnings.push(`${what}: ${decimalText(abs(t.quantity))} shares has more than the ${QUANTITY_DECIMALS} decimals Goaldy holds: left out.`)
+      warnings.push(msg('trade_too_precise', { ...what, quantity: decimalText(abs(t.quantity)), decimals: QUANTITY_DECIMALS }))
       continue
     }
     const fees = -t.ibCommission
-    if (fees < 0n) warnings.push(`${what} has a commission rebate of ${decimalText(-fees)} ${t.ibCommissionCurrency}: not logged.`)
+    if (fees < 0n) warnings.push(msg('trade_rebate', { ...what, amount: decimalText(-fees), currency: t.ibCommissionCurrency }))
     const request: TradeRequest & { externalId: string } = {
       kind, date: t.tradeDate, externalId: t.transactionID,
       symbol: t.symbol,

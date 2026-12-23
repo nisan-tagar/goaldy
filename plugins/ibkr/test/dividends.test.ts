@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { dividendsFor } from '../src/dividends.ts'
 import { exact, parseReport, type CashTransaction, type FlexStatement } from '../src/report.ts'
+import { text } from './text.ts'
 import { buildReport } from './fixtures/build-report.ts'
 
 const recorded = readFileSync(new URL('./fixtures/report.xml.txt', import.meta.url), 'utf8')
@@ -46,8 +47,8 @@ test('a tax row whose dividend is not in the report is a warning, never a guess'
   const { dividends, warnings } = dividendsFor(with_(div, lone), FROM)
   assert.deepEqual(dividends.map((d) => d.request.amount), [12.5])
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0]!, /ACME/)
-  assert.match(warnings[0]!, /2026-11-16/)
+  assert.match(text(warnings[0]!), /ACME/)
+  assert.match(text(warnings[0]!), /2026-11-16/)
 })
 
 test('without an actionID, a tax row joins the one dividend of its security on its day', () => {
@@ -66,7 +67,7 @@ test('without an actionID and two dividends of the security that day, the tax ro
 test('a payment netting to zero or less is skipped with a warning', () => {
   const { dividends, warnings } = dividendsFor(with_({ ...div, amount: exact('1.88') }, tax), FROM)
   assert.equal(dividends.length, 0)
-  assert.match(warnings[0]!, /ACME/)
+  assert.match(text(warnings[0]!), /ACME/)
 })
 
 test('a payment in lieu is a dividend; a reversal in the same action nets in', () => {
@@ -125,7 +126,7 @@ test('tax rows netting positive (a reversal) read as tax refunded, never "withhe
 test('a dividend rounding to nothing is skipped with a warning', () => {
   const { dividends, warnings } = dividendsFor(with_({ ...div, amount: exact('0.004') }), FROM)
   assert.equal(dividends.length, 0)
-  assert.match(warnings[0]!, /ACME.*nets to 0\.00/)
+  assert.match(text(warnings[0]!), /ACME.*nets to 0\.00/)
 })
 
 test('a dividend\'s id is its corporate action, whichever of its rows the report still holds', () => {

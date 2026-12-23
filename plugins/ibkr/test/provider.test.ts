@@ -6,6 +6,7 @@ import { accountsOf } from '../src/accounts.ts'
 import { makeProvider } from '../src/provider.ts'
 import { parseReport } from '../src/report.ts'
 import { buildReport } from './fixtures/build-report.ts'
+import { errorText } from './text.ts'
 
 const TOKEN = '123456789012345678901234'
 const settings = { token: TOKEN, queryId: '987654', tokenExpires: '2027-06-30' }
@@ -27,7 +28,7 @@ function service(replies: string[] = [sent, buildReport()]) {
   return { provider: makeProvider({ fetch, wait: async () => {} }), urls }
 }
 
-const kind = (k: string) => (e: unknown) => e instanceof PluginError && e.kind === k && !e.message.includes(TOKEN)
+const kind = (k: string) => (e: unknown) => e instanceof PluginError && e.kind === k && !errorText(e).includes(TOKEN)
 
 test('check fetches one report with the query\'s own period and answers the token\'s expiry', async () => {
   const s = service()
@@ -72,6 +73,6 @@ test('an account with neither alias nor customer type is named by its ID', () =>
 
 test('a query without Account Information fails discover naming the section', () => {
   assert.throws(() => accountsOf(parseReport(buildReport({ omit: ['AccountInformation'] }))),
-    (e) => e instanceof PluginError && e.kind === 'plugin-error' && /Account Information/.test(e.message))
+    (e) => e instanceof PluginError && e.kind === 'plugin-error' && /Account Information/.test(errorText(e)))
 })
 

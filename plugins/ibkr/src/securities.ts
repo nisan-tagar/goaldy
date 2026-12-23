@@ -3,6 +3,7 @@
  * only: an option, bond, future or anything else is left out with a warning naming its symbol.
  */
 import type { SecurityKind } from '@goaldy/sdk'
+import { msg, type Msg } from './messages.ts'
 
 /** The Goaldy kind of a security, or null when the plugin leaves it out. */
 export function securityKind(assetCategory: string, subCategory: string): SecurityKind | null {
@@ -11,12 +12,15 @@ export function securityKind(assetCategory: string, subCategory: string): Securi
   return null
 }
 
+/** The message key for each asset category the plugin leaves out; any other names its code. */
 const CATEGORY: Record<string, string> = {
-  OPT: 'an option', FOP: 'an option on a future', FUT: 'a future', BOND: 'a bond', BILL: 'a bill', WAR: 'a warrant',
-  CFD: 'a CFD', CRYPTO: 'crypto', CMDTY: 'a commodity', IOPT: 'a structured product',
+  OPT: 'left_out_option', FOP: 'left_out_future_option', FUT: 'left_out_future', BOND: 'left_out_bond',
+  BILL: 'left_out_bill', WAR: 'left_out_warrant', CFD: 'left_out_cfd', CRYPTO: 'left_out_crypto',
+  CMDTY: 'left_out_commodity', IOPT: 'left_out_structured',
 }
 
 /** The warning for a security left out: "ACME 261218C00200000 is an option: left out." */
-export function leftOut(symbol: string, assetCategory: string): string {
-  return `${symbol} is ${CATEGORY[assetCategory] ?? `of category ${assetCategory}`}: left out.`
+export function leftOut(symbol: string, assetCategory: string): Msg {
+  const key = CATEGORY[assetCategory]
+  return key !== undefined ? msg(key, { symbol }) : msg('left_out_category', { symbol, category: assetCategory })
 }

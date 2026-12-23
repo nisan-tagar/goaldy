@@ -19,6 +19,7 @@
 import type { TradeRequest } from '@goaldy/sdk'
 import { baseCurrencyOf } from './accounts.ts'
 import { planned, type PlannedTrade } from './fingerprint.ts'
+import { msg, type Msg } from './messages.ts'
 import { amountText, convertSum } from './money.ts'
 import type { CashTransaction, FlexStatement, Exact } from './report.ts'
 import { securityKind } from './securities.ts'
@@ -31,7 +32,7 @@ const TAX = 'Withholding Tax'
 
 export interface PlannedDividends {
   dividends: PlannedTrade[]
-  warnings: string[]
+  warnings: Msg[]
 }
 
 interface Payment {
@@ -47,7 +48,7 @@ const sum = (rows: CashTransaction[]): Exact => rows.reduce((s, r) => s + r.amou
 
 export function dividendsFor(statement: FlexStatement, from: string): PlannedDividends {
   const base = baseCurrencyOf(statement)
-  const warnings: string[] = []
+  const warnings: Msg[] = []
   const payments = new Map<string, Payment>()
   const keyOf = (r: CashTransaction) => (r.actionID ? `action:${r.actionID}` : r.conid ? `day:${r.conid}:${r.date}` : `row:${r.transactionID}`)
 
@@ -69,7 +70,12 @@ export function dividendsFor(statement: FlexStatement, from: string): PlannedDiv
       payment = sameDay.length === 1 ? sameDay[0] : undefined
     }
     if (payment) payment.taxes.push(t)
-    else if (t.date >= from) warnings.push(`A tax row of ${t.amount < 0n ? '' : '+'}${amountText(t.amount, t.currency)} ${t.currency} on ${t.symbol || 'a security'} on ${t.date} matches no dividend in the report: not logged.`)
+    else if (t.date >= from) {
+      const amount = `${t.amount < 0n ? '' : '+'}${amountText(t.amount, t.currency)}`
+      warnings.push(t.symbol
+        ? msg('tax_unmatched', { amount, currency: t.currency, symbol: t.symbol, date: t.date })
+        : msg('tax_unmatched_no_symbol', { amount, currency: t.currency, date: t.date }))
+    }
   }
 
   const dividends: PlannedTrade[] = []
@@ -77,13 +83,14 @@ export function dividendsFor(statement: FlexStatement, from: string): PlannedDiv
     const first = rows.reduce((a, b) => (b.date < a.date ? b : a))
     const date = first.date
     if (date < from) continue
-    const what = `The ${first.symbol || 'dividend'} dividend of ${date}`
+    // A payment naming no security is named by its day alone; every other warning names its symbol.
+    if (!first.symbol) { warnings.push(msg('dividend_no_security', { date })); continue }
+    const what = { symbol: first.symbol, date }
     const currency = first.currency
-    if ([...rows, ...taxes].some((r) => r.currency !== currency)) { warnings.push(`${what} is paid in more than one currency: not logged.`); continue }
-    if (!first.symbol) { warnings.push(`${what} names no security: not logged.`); continue }
+    if ([...rows, ...taxes].some((r) => r.currency !== currency)) { warnings.push(msg('dividend_currencies', what)); continue }
     const gross = sum(rows), tax = sum(taxes)
     const amount = convertSum([...rows, ...taxes].map((r) => [r.amount, r.fxRateToBase] as const), base)
-    if (gross <= 0n || amount <= 0) { warnings.push(`${what} nets to ${amountText(gross + tax, currency)} ${currency}: not logged.`); continue }
+    if (gross <= 0n || amount <= 0) { warnings.push(msg('dividend_nets', { ...what, amount: amountText(gross + tax, currency), currency })); continue }
 
     const held = statement.positions.find((p) => p.conid !== '' && p.conid === first.conid)
     const traded = statement.trades.find((t) => t.conid !== '' && t.conid === first.conid)

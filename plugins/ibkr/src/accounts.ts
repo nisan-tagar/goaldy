@@ -13,7 +13,7 @@ export const OFFERS = ['trades', 'transfers', 'valueHistory'] as const
 /** The statement's base currency, or a failure naming the section the query lacks. */
 export function baseCurrencyOf(statement: FlexStatement): string {
   if (statement.baseCurrency) return statement.baseCurrency
-  throw new PluginError('plugin-error', `The report has no Account Information for ${statement.accountId}: tick it in the Flex Query.`)
+  throw new PluginError('plugin-error', 'no_account_information', { account: statement.accountId })
 }
 
 export function accountOf(statement: FlexStatement): ProviderAccount {

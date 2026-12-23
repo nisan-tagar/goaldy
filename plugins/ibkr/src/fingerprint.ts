@@ -27,8 +27,10 @@ export interface PlannedTrade {
   date: string
   request: TradeRequest
   fingerprint: string
+  /** What a warning names it by: the security's symbol, or a conversion's pair (`EUR.USD`). */
+  symbol: string
 }
 
-export function planned(request: TradeRequest & { externalId: string }): PlannedTrade {
-  return { externalId: request.externalId, date: request.date, request, fingerprint: fingerprint(request) }
+export function planned(request: TradeRequest & { externalId: string }, symbol = request.symbol ?? ''): PlannedTrade {
+  return { externalId: request.externalId, date: request.date, request, fingerprint: fingerprint(request), symbol }
 }

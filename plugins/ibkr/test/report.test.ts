@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { PluginError } from '@goaldy/sdk/plugin'
 import { exact, flexDate, flexDateTime, ONE, parseReport, toMajor } from '../src/report.ts'
 import { buildReport } from './fixtures/build-report.ts'
+import { errorText } from './text.ts'
 
 const recorded = readFileSync(new URL('./fixtures/report.xml.txt', import.meta.url), 'utf8')
 
@@ -72,7 +73,7 @@ test('an answer that is not a Flex report fails as a plugin error', () => {
 
 test('a row without an amount the plugin needs names the element and the field', () => {
   const xml = buildReport().replace('endingCash="2084.21"', '')
-  assert.throws(() => parseReport(xml), (e) => e instanceof PluginError && /CashReportCurrency/.test(e.message) && /endingCash/.test(e.message))
+  assert.throws(() => parseReport(xml), (e) => e instanceof PluginError && /CashReportCurrency/.test(errorText(e)) && /endingCash/.test(errorText(e)))
 })
 
 test('exact: 12.50 - 1.88 is exactly 10.62', () => {
@@ -140,13 +141,13 @@ test('flexDate reads a date, or a date and time, as ISO', () => {
 
 test('flexDate refuses a time of day that does not exist', () => {
   for (const bad of ['20261116;256199', '20261116;240000', '20261116;236000', '20261116;235960']) {
-    assert.throws(() => flexDate(bad), (e) => e instanceof PluginError && /HHmmss/.test(e.message), bad)
+    assert.throws(() => flexDate(bad), (e) => e instanceof PluginError && /HHmmss/.test(errorText(e)), bad)
   }
 })
 
 test('a date and time without the ";" separator fails naming yyyyMMdd;HHmmss', () => {
   for (const bad of ['20261116202000', '20261116 202000', '20261116,202000', '20261116T202000']) {
-    assert.throws(() => flexDateTime(bad), (e) => e instanceof PluginError && e.message.includes('yyyyMMdd;HHmmss'), bad)
+    assert.throws(() => flexDateTime(bad), (e) => e instanceof PluginError && errorText(e).includes('yyyyMMdd;HHmmss'), bad)
   }
 })
 

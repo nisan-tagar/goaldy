@@ -13,6 +13,7 @@
  *   it is safe (`goneIsSafe`); otherwise nothing of its kind is taken back, with one warning.
  */
 import type { PlannedTrade } from './fingerprint.ts'
+import { msg, type Msg } from './messages.ts'
 
 /** How many days before a report's last day the state remembers. */
 export const KEEP_DAYS = 45
@@ -54,7 +55,7 @@ export interface Corrections {
   remove: Removal[]
   /** Then written. */
   write: PlannedTrade[]
-  warnings: string[]
+  warnings: Msg[]
   /** The state once every write is done; the caller drops what was not written. */
   next: Written
 }
@@ -67,29 +68,45 @@ export function addDays(date: string, days: number): string {
 }
 
 export const kindOf = (t: PlannedTrade): RowKind => (t.request.kind === 'dividend' ? 'd' : 't')
-const NOUN: Record<RowKind, [string, string]> = { t: ['trade', 'trades'], d: ['dividend', 'dividends'] }
+/** The message keys for rows the report no longer shows, and for a change too old to correct, by kind. */
+const GONE_KEPT: Record<RowKind, { one: string; many: string; more: string }> = {
+  t: { one: 'gone_trade_kept', many: 'gone_trades_kept', more: 'gone_trades_kept_more' },
+  d: { one: 'gone_dividend_kept', many: 'gone_dividends_kept', more: 'gone_dividends_kept_more' },
+}
+const CHANGED_TOO_OLD: Record<RowKind, string> = { t: 'changed_too_old_trade', d: 'changed_too_old_dividend' }
 
 /** What the state remembers of a planned row. */
 export function entryOf(t: PlannedTrade): Entry {
-  const symbol = t.request.symbol ?? ''
+  const symbol = t.symbol
   return kindOf(t) === 'd' && t.request.amount !== undefined
     ? [t.date, t.fingerprint, 'd', symbol, t.request.amount]
     : [t.date, t.fingerprint, kindOf(t), symbol]
 }
 
-/** "Trade of ACME on 2026-11-03 (9000000101)": a remembered row in a sentence. */
-export function rowText(id: string, e: Entry): string {
-  return `${e[2] === 'd' ? 'Dividend' : 'Trade'}${e[3] ? ` of ${e[3]}` : ''} on ${e[0]} (${id})`
+/** A remembered row's values in a message: "Trade of {symbol} on {date} ({id})". */
+export function rowValues(id: string, e: Entry): { symbol: string; date: string; id: string } {
+  return { symbol: e[3] || '-', date: e[0], id }
 }
 
-/** At most five rows named, then how many more. */
-function listed(rows: [string, Entry][]): string {
-  const named = rows.slice(0, 5).map(([id, e]) => rowText(id, e)).join('; ')
-  return rows.length > 5 ? `${named}; and ${rows.length - 5} more` : named
-}
+/** The longest a message value may be. */
+const VALUE_MAX = 200
 
-const what = (t: PlannedTrade): string =>
-  `The ${t.request.kind}${t.request.symbol ? ` of ${t.request.symbol}` : ''} ${t.externalId} of ${t.date}`
+/**
+ * Rows for a list in a message, "ACME 2026-11-03 (9000000101); …": at most five, and only as many
+ * as fit in one value; `more` counts the rest.
+ */
+export function listed(rows: [string, Entry][]): { rows: string; more: number } {
+  let text = ''
+  let named = 0
+  for (const [id, e] of rows.slice(0, 5)) {
+    const v = rowValues(id, e)
+    const next = `${text}${named > 0 ? '; ' : ''}${v.symbol} ${v.date} (${v.id})`
+    if (named > 0 && next.length > VALUE_MAX) break
+    text = next.slice(0, VALUE_MAX)
+    named++
+  }
+  return { rows: text, more: rows.length - named }
+}
 
 /**
  * Whether the rows of one kind the report no longer holds may be taken back: the report holds
@@ -109,7 +126,7 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
   const keepFrom = addDays(window.to, -KEEP_DAYS)
   const remove: Removal[] = []
   const write: PlannedTrade[] = []
-  const warnings: string[] = []
+  const warnings: Msg[] = []
   const next: Record<string, Entry> = {}
   const present = new Set(now.map((t) => t.externalId))
   const inWindow = (date: string) => date >= window.from && date <= window.to && date >= keepFrom
@@ -123,9 +140,11 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
       // The caller says "taken back" once the delete succeeded.
       for (const [id, e] of gone) remove.push({ externalId: id, date: e[0], why: 'gone', kind: e[2], symbol: e[3] })
     } else {
-      const [one, many] = NOUN[kind]
-      const them = gone.length === 1 ? 'it' : 'them'
-      warnings.push(`The report no longer shows ${gone.length} ${gone.length === 1 ? one : many} Goaldy holds: ${listed(gone)}. Nothing was taken back. If the broker cancelled ${them}, remove ${them} in Goaldy.`)
+      const { rows, more } = listed(gone)
+      const keys = GONE_KEPT[kind]
+      warnings.push(gone.length === 1 ? msg(keys.one, { rows })
+        : more > 0 ? msg(keys.more, { count: gone.length, rows, more })
+        : msg(keys.many, { count: gone.length, rows }))
     }
   }
   const taken = new Set(remove.map((r) => r.externalId))
@@ -139,11 +158,13 @@ export function planCorrections(prev: Written, now: PlannedTrade[], window: Wind
     } else if (old[1] === t.fingerprint) {
       next[t.externalId] = old
     } else if (old[0] < window.from) {
-      const logged = old[4] !== undefined ? `, logged as ${old[4]}` : ''
-      warnings.push(`${rowText(t.externalId, old)}${logged}: the broker's report from ${window.from} holds only part of it (a reversal or a reissue, say), so it was left as written and the logged ${old[2] === 'd' ? 'amount' : 'trade'} may be out of date. Check it against the broker's statement.`)
+      const row = { ...rowValues(t.externalId, old), from: window.from }
+      warnings.push(old[2] === 't' ? msg('partial_trade', row)
+        : old[4] !== undefined ? msg('partial_dividend', { ...row, amount: old[4] })
+        : msg('partial_dividend_no_amount', row))
       next[t.externalId] = old
     } else if (t.date < keepFrom) {
-      warnings.push(`${what(t)} changed at the broker. It is older than ${KEEP_DAYS} days, so Goaldy keeps it as first written.`)
+      warnings.push(msg(CHANGED_TOO_OLD[kindOf(t)], { symbol: t.symbol || '-', date: t.date, id: t.externalId, days: KEEP_DAYS }))
       next[t.externalId] = old
     } else {
       remove.push({ externalId: t.externalId, date: old[0], why: 'changed', kind: old[2], symbol: old[3] })

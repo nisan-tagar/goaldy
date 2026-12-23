@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parseReport, type FlexStatement } from '../src/report.ts'
 import { transfersFor } from '../src/transfers.ts'
+import { text } from './text.ts'
 import { buildReport } from './fixtures/build-report.ts'
 
 const recorded = readFileSync(new URL('./fixtures/report.xml.txt', import.meta.url), 'utf8')
@@ -33,7 +34,7 @@ test('a deposit rounding to nothing is a warning, not silence', () => {
   const st = parseReport(buildReport({ extraCashTransactions: { U0000001: [dust] } })).statements[0]!
   const { transfers, warnings } = transfersFor(st, link())
   assert.ok(!transfers.some((t) => t.externalId === '9000000209'))
-  assert.match(warnings[0]!, /9000000209.*2026-11-02/)
+  assert.match(text(warnings[0]!), /9000000209.*2026-11-02/)
 })
 
 test('nothing before History from; History from itself is written', () => {

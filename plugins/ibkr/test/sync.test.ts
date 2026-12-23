@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { GoaldyApiError, type GoaldyClient, type JobAccount, type PluginPermission } from '@goaldy/sdk'
-import { PluginError, type SyncOutcome } from '@goaldy/sdk/plugin'
+import { PluginError, type SyncOutcome, type SyncProvider } from '@goaldy/sdk/plugin'
 import { fakeGoaldy, testContext, type TestContext } from '@goaldy/sdk/testing'
 import { makeProvider } from '../src/provider.ts'
-import { backfillFrom, fitState, spans, type SavedSync } from '../src/sync.ts'
+import { msg } from '../src/messages.ts'
+import { backfillFrom, capped, fitState, spans, WARNINGS_MAX, type SavedSync } from '../src/sync.ts'
 import { buildReport } from './fixtures/build-report.ts'
+import { errorText, text } from './text.ts'
 
 const TOKEN = '123456789012345678901234'
 const settings = { token: TOKEN, queryId: '987654' }
@@ -42,10 +44,37 @@ function service(build: Build = SAME, budgetMs?: number) {
     return new Response(pending.shift() ?? 'nothing pending')
   }) as typeof globalThis.fetch
   const wait = async (ms: number) => { clock += ms }
-  const provider = (budget = budgetMs) => makeProvider({ fetch, wait, now: () => clock, ...(budget !== undefined ? { budgetMs: budget } : {}) })
+  const provider = (budget = budgetMs) => shown(makeProvider({ fetch, wait, now: () => clock, ...(budget !== undefined ? { budgetMs: budget } : {}) }))
   const requests = () => urls.filter((u) => u.pathname.endsWith('/SendRequest')).map((u) => (u.searchParams.get('fd') ? `${u.searchParams.get('fd')}-${u.searchParams.get('td')}` : 'period'))
   const setClock = (ms: number) => { clock = ms }
   return { provider: provider(), withBudget: provider, urls, signals, at, requests, setClock }
+}
+
+/** A sync's outcome as Goaldy shows it: each account's keyed warnings, and the job's, in English. */
+type Shown = SyncOutcome & { jobWarnings: string[] }
+
+/**
+ * The provider, with each sync's outcome read as Goaldy shows it: the warnings this job gave
+ * `ctx.warn` (rendered from `locales/en.json`, so a key, a placeholder or a value out of place
+ * fails the test) joined to their accounts, and the message rendered. Every warning is keyed: the
+ * plugin leaves no plain sentence in `warnings`.
+ */
+function shown(provider: SyncProvider) {
+  return {
+    ...provider,
+    async sync(ctx: TestContext): Promise<Shown> {
+      const from = ctx.warned.length
+      const out = await provider.sync(ctx)
+      const given = ctx.warned.slice(from)
+      for (const a of out.perAccount) assert.deepEqual(a.warnings, [], 'a plain warning')
+      return {
+        ...out,
+        perAccount: out.perAccount.map((a) => ({ ...a, warnings: given.filter((w) => w.account === a.externalId).map((w) => text(w)) })),
+        ...(out.message !== undefined ? { message: text({ key: out.message, values: out.messageValues }) } : {}),
+        jobWarnings: given.filter((w) => w.account === undefined).map((w) => text(w)),
+      }
+    },
+  }
 }
 
 function context(accounts = LINKS, more: { state?: Record<string, unknown> | null; permissions?: PluginPermission[]; currency?: string } = {}): TestContext {
@@ -139,7 +168,7 @@ test('a delete that finds nothing and a post answering unchanged is "could not c
   const second = await s.provider.sync(blocked)
   assert.equal(of(second, 'U0000001').counts.corrected, undefined)
   assert.equal(of(second, 'U0000001').counts.removed, undefined)
-  assert.ok(of(second, 'U0000001').warnings.some((w) => /Could not correct the dividend of ACME of 2026-11-16/.test(w)))
+  assert.ok(of(second, 'U0000001').warnings.some((w) => /Could not correct the dividend of ACME on 2026-11-16: Goaldy holds div-7000000001 as the household's/.test(w)))
 })
 
 test('one refused trade is a warning for that trade: the account carries on, and the trade is tried next sync', async () => {
@@ -181,16 +210,16 @@ test('a 5xx is the account\'s error; the other account syncs and the failed one 
 test('when every linked account fails, the job fails', async () => {
   const s = service()
   const ctx = context(LINKS, { permissions: ['positions:write', 'trades:write', 'trades:delete', 'transactions:write'] })
-  await assert.rejects(s.provider.sync(ctx), (e) => e instanceof PluginError && e.kind === 'plugin-error' && /HTTP 403/.test(e.message))
+  await assert.rejects(s.provider.sync(ctx), (e) => e instanceof PluginError && e.kind === 'plugin-error' && /HTTP 403/.test(errorText(e)))
   const missing = service()
-  await assert.rejects(missing.provider.sync(context([link('U0000009', 'acc-9')])), (e) => e instanceof PluginError && /U0000009 is not in the Flex Query's report/.test(e.message))
+  await assert.rejects(missing.provider.sync(context([link('U0000009', 'acc-9')])), (e) => e instanceof PluginError && /U0000009 is not in the Flex Query's report/.test(errorText(e)))
 })
 
 test('a query without a section a link needs fails naming it, before anything is written; an empty one does not', async () => {
   for (const [section, name] of [['Trades', 'Trades'], ['CashTransactions', 'Cash Transactions'], ['EquitySummaryInBase', 'Net Asset Value']] as const) {
     const s = service(() => buildReport({ period: { from: '20261101', to: '20261201' }, omit: [section] }))
     const ctx = context()
-    await assert.rejects(s.provider.sync(ctx), (e) => e instanceof PluginError && e.kind === 'plugin-error' && e.message.includes(name))
+    await assert.rejects(s.provider.sync(ctx), (e) => e instanceof PluginError && e.kind === 'plugin-error' && errorText(e).includes(name))
     assert.equal(ctx.goaldy.calls.length, 0)
   }
   const empty = service(() => buildReport({ period: { from: '20261101', to: '20261201' }, empty: ['Trades', 'CashTransactions'] }))
@@ -209,7 +238,7 @@ test('the Flex Query\'s Trades level unticked: the sync fails naming Trades, and
   const first = await s.provider.sync(ctx)
   build = () => SAME(null).replaceAll('levelOfDetail="EXECUTION"', 'levelOfDetail="ORDER"')
   const calls = ctx.goaldy.calls.length
-  await assert.rejects(s.provider.sync(again(ctx, first)), (e) => e instanceof PluginError && /Trades/.test(e.message))
+  await assert.rejects(s.provider.sync(again(ctx, first)), (e) => e instanceof PluginError && /Trades/.test(errorText(e)))
   assert.deepEqual(writes(ctx).slice(calls), [])
 })
 
@@ -337,6 +366,7 @@ test('the token is in no message, warning, progress line or saved state', async 
   const out = await s.provider.sync(ctx)
   assert.ok(!JSON.stringify(out).includes(TOKEN))
   assert.ok(!JSON.stringify(ctx.progressed).includes(TOKEN))
+  assert.ok(!JSON.stringify(ctx.warned).includes(TOKEN))
 })
 
 test('a sync without a token fails as sign-in and asks nothing', async () => {
@@ -442,7 +472,12 @@ test('a span\'s fetch failing keeps the spans written, ends partial naming the s
   assert.equal(of(first, 'U0000001').error, 'provider-down')
   assert.ok(of(first, 'U0000001').warnings.some((w) => /report from 2024-12-02 to 2025-12-01 could not be fetched/.test(w)))
   assert.equal(stateOf(first).accounts.U0000001!.n, '2024-12-02')
-  assert.match(first.message!, /synced up to 2024-12-01; the next sync goes on from 2024-12-02/)
+  // The job's message says why it is partial; where the history stands is the job's own warning.
+  assert.match(first.message!, /The linked account did not sync in full: see its warnings/)
+  assert.deepEqual(first.jobWarnings, ['History is synced up to 2024-12-01; the next sync goes on from 2024-12-02.'])
+  // The span, then why it could not be fetched, in the service's own words.
+  const told = of(first, 'U0000001').warnings
+  assert.match(told[told.findIndex((w) => /could not be fetched/.test(w)) + 1]!, /^Interactive Brokers answered with something other than a report \(HTTP 200\)\./)
   broken = false
   const second = await s.provider.sync(again(ctx, first))
   assert.deepEqual(s.requests().slice(3), ['period', '20241202-20251201', '20251202-20261201'])
@@ -502,4 +537,38 @@ test('a gap whose span fails keeps the day synced through where it was', async (
   assert.equal(of(out, 'U0000001').error, 'provider-down')
   assert.equal(of(out, 'U0000001').counts.trades, 3)
   assert.deepEqual([stateOf(out).accounts.U0000001!.t, stateOf(out).accounts.U0000001!.n], ['2026-09-01', '2026-09-02'])
+})
+
+test('an account\'s warnings are given once each, at most 50, the last saying how many more', () => {
+  const many = Array.from({ length: 60 }, (_, i) => msg('short_position', { symbol: `S${i}` }))
+  const out = capped([...many, ...many])
+  assert.equal(out.length, WARNINGS_MAX)
+  assert.deepEqual(out.at(-1), msg('more_warnings', { count: 11 }))
+  assert.equal(text(out.at(-1)!), 'And 11 more warnings.')
+  assert.deepEqual(capped([many[0]!, many[0]!]), [many[0]!])
+})
+
+test('sixty unmatched tax rows stay within the 50 warnings an account may hold', async () => {
+  const taxes = Array.from({ length: 60 }, (_, i) => ({ type: 'Withholding Tax', transactionID: `90000007${String(i).padStart(2, '0')}`,
+    actionID: `70000007${String(i).padStart(2, '0')}`, dateTime: '20261110', amount: `-0.${String(i + 10)}`, symbol: 'ACME', conid: '100000001', description: 'ACME TAX' }))
+  const s = service(() => buildReport({ period: { from: '20261101', to: '20261201' }, extraCashTransactions: { U0000001: taxes } }))
+  const ctx = context([LINKS[0]!])
+  const out = await s.provider.sync(ctx)
+  const told = of(out, 'U0000001').warnings
+  assert.equal(told.length, WARNINGS_MAX)
+  assert.match(told.at(-1)!, /^And \d+ more warnings\.$/)
+})
+
+test('a dividend the household already holds is never corrected: the fake answers its delete 404 and its post unchanged', async () => {
+  let build = noTax
+  const s = service((r) => build(r))
+  // The 13.1 fake: a trade another link or the household wrote is present, but not this link's.
+  const ctx = testContext({ settings, accounts: [LINKS[0]!], otherTrades: [{ accountId: 'acc-1', externalId: 'div-7000000001' }] })
+  const first = await s.provider.sync(ctx)
+  assert.equal(ctx.goaldy.trades.some((t) => t.trade.externalId === 'div-7000000001'), false, 'the household\'s row is not written over')
+  build = SAME // its tax row arrives: the fingerprint changes
+  const second = await s.provider.sync(again(ctx, first))
+  assert.ok(ctx.goaldy.calls.some((c) => c.method === 'DELETE' && c.status === 404))
+  assert.equal(of(second, 'U0000001').counts.corrected, undefined)
+  assert.ok(of(second, 'U0000001').warnings.some((w) => /Could not correct the dividend of ACME on 2026-11-16: Goaldy holds div-7000000001/.test(w)))
 })

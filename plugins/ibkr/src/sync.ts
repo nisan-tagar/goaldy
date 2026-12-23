@@ -20,10 +20,11 @@
 import { JOB_STATE_MAX_BYTES, type AccountOutcome, type FeedValuation, type JobAccount, type JobError, type ProviderAccount, type StatementResult } from '@goaldy/sdk'
 import { PluginError, type SyncContext, type SyncOutcome } from '@goaldy/sdk/plugin'
 import { accountsOf, baseCurrencyOf } from './accounts.ts'
-import { addDays, planCorrections, rowText, type Entry, type Written } from './corrections.ts'
+import { addDays, kindOf, planCorrections, rowValues, type Entry, type RowKind, type Written } from './corrections.ts'
 import { dividendsFor } from './dividends.ts'
 import type { PlannedTrade } from './fingerprint.ts'
 import { monthEnds } from './history.ts'
+import { msg, msgId, type Msg } from './messages.ts'
 import type { FlexReport, FlexStatement, Section } from './report.ts'
 import { statementFor } from './statement.ts'
 import { tradesFor } from './trades.ts'
@@ -131,7 +132,9 @@ export function requireSections(report: FlexReport, links: JobAccount[]): void {
   }
   if (lacking.size === 0) return
   const names = [...lacking].map((m) => SECTION_NAMES[m])
-  throw new PluginError('plugin-error', `The Flex Query has no ${names.join(', ')} section${names.length === 1 ? '' : 's'} (or only at another level of detail): tick ${names.length === 1 ? 'it' : 'them'} in the query.`)
+  throw names.length === 1
+    ? new PluginError('plugin-error', 'section_missing', { section: names[0]! })
+    : new PluginError('plugin-error', 'sections_missing', { sections: names.join(', ') })
 }
 
 type Counts = Record<string, number>
@@ -139,12 +142,16 @@ const add = (counts: Counts, key: string, n = 1) => { if (n > 0) counts[key] = (
 
 const KIND_COUNT: Record<string, string> = { buy: 'trades', sell: 'trades', dividend: 'dividends', fx: 'conversions' }
 
-/** At most the contract's 50 warnings an account: the last one says how many more there were. */
+/**
+ * At most the contract's 50 warnings an account (one more fails the job), each once: the last one
+ * says how many more there were.
+ */
 export const WARNINGS_MAX = 50
-function capped(warnings: string[]): string[] {
-  const unique = [...new Set(warnings)]
+export function capped(warnings: Msg[]): Msg[] {
+  const seen = new Set<string>()
+  const unique = warnings.filter((w) => { const id = msgId(w); if (seen.has(id)) return false; seen.add(id); return true })
   if (unique.length <= WARNINGS_MAX) return unique
-  return [...unique.slice(0, WARNINGS_MAX - 1), `And ${unique.length - (WARNINGS_MAX - 1)} more warnings.`]
+  return [...unique.slice(0, WARNINGS_MAX - 1), msg('more_warnings', { count: unique.length - (WARNINGS_MAX - 1) })]
 }
 
 /** A non-2xx answer from Goaldy, by its shape: the SDK's entries may each hold their own class. */
@@ -156,20 +163,42 @@ const isApiError = (e: unknown): e is ApiError & Error =>
 const ROW_REFUSALS = new Set([400, 404, 409, 413, 422])
 const rowRefusal = (e: unknown): e is ApiError & Error => isApiError(e) && ROW_REFUSALS.has(e.status)
 
-/** A refusal from Goaldy as one short line. */
-function refusal(e: ApiError): string {
+/** A message key with Goaldy's own reason for a refusal, and one without. */
+interface RefusalKeys { plain: string; said: string }
+
+/** A refusal from Goaldy as one message: its HTTP status, and its own text when it gave one. */
+function refusal(keys: RefusalKeys, e: ApiError, values: Record<string, string | number> = {}): Msg {
   const body = e.body
-  const said = isRecord(body) && typeof body.error === 'string' ? body.error : typeof body === 'string' ? body : ''
-  return `Goaldy refused a write (HTTP ${e.status})${said ? `: ${said.slice(0, 200)}` : ''}.`
+  const said = (isRecord(body) && typeof body.error === 'string' ? body.error : typeof body === 'string' ? body : '').trim().slice(0, 200)
+  return said ? msg(keys.said, { ...values, status: e.status, said }) : msg(keys.plain, { ...values, status: e.status })
 }
 
-const label = (t: PlannedTrade) => `the ${t.request.kind}${t.request.symbol ? ` of ${t.request.symbol}` : ''} of ${t.date}`
+const REFUSED: RefusalKeys = { plain: 'goaldy_refused', said: 'goaldy_refused_said' }
+/** The message keys about one row, by its kind: a trade (a conversion included) or a dividend. */
+const ROW: Record<RowKind, { takenBack: string; notTakenBack: RefusalKeys; notWritten: RefusalKeys; notCorrected: string }> = {
+  t: {
+    takenBack: 'trade_taken_back',
+    notTakenBack: { plain: 'trade_not_taken_back', said: 'trade_not_taken_back_said' },
+    notWritten: { plain: 'trade_not_written', said: 'trade_not_written_said' },
+    notCorrected: 'trade_not_corrected',
+  },
+  d: {
+    takenBack: 'dividend_taken_back',
+    notTakenBack: { plain: 'dividend_not_taken_back', said: 'dividend_not_taken_back_said' },
+    notWritten: { plain: 'dividend_not_written', said: 'dividend_not_written_said' },
+    notCorrected: 'dividend_not_corrected',
+  },
+}
+
+/** A planned row's values in a message: "the trade of {symbol} on {date} ({id})". */
+const label = (t: PlannedTrade) => ({ symbol: t.symbol || '-', date: t.date, id: t.externalId })
 
 /** One linked account through one job. */
 interface Run {
   link: JobAccount
   counts: Counts
-  warnings: string[]
+  /** Given to `ctx.warn` on the account once the job is done, each once and at most 50. */
+  warnings: Msg[]
   error?: JobError | undefined
   /** The working state; saved only when the account does not fail. */
   state: AccountState
@@ -187,10 +216,10 @@ function failed(ctx: SyncContext, run: Run, e: unknown): void {
   if (ctx.signal.aborted) throw e
   // A write failing after a stall is the account's failure: its saved state stays as it was.
   run.stalled = false
-  if (isApiError(e)) { run.error = 'plugin-error'; run.warnings.push(refusal(e)); return }
-  if (e instanceof PluginError) { run.error = e.kind; run.warnings.push(e.message); return }
+  if (isApiError(e)) { run.error = 'plugin-error'; run.warnings.push(refusal(REFUSED, e)); return }
+  if (e instanceof PluginError) { run.error = e.kind; run.warnings.push(msg(e.message, e.values)); return }
   run.error = 'plugin-error'
-  run.warnings.push(`Goaldy could not be reached: ${e instanceof Error ? e.message.slice(0, 200) : 'unknown failure'}.`)
+  run.warnings.push(msg('goaldy_unreachable', { reason: reasonOf(e) }))
 }
 
 /** Writes the account's statement from the current report and learns the Goaldy account's currency. */
@@ -205,7 +234,7 @@ async function writeStatement(ctx: SyncContext, run: Run, st: FlexStatement): Pr
   let currency: string | null = null
   if (answer.beforeHistory === 1) {
     add(counts, 'before_history')
-    warnings.push(`The statement of ${st.to} is before History from (${link.historyFrom}): not written.`)
+    warnings.push(msg('statement_before_history', { date: st.to, from: link.historyFrom }))
   } else {
     const result = answer as StatementResult
     currency = result.currency
@@ -214,7 +243,7 @@ async function writeStatement(ctx: SyncContext, run: Run, st: FlexStatement): Pr
   }
   run.sameCurrency = currency === base
   if (currency !== null && !run.sameCurrency && (on(link, 'trades') || on(link, 'valueHistory'))) {
-    warnings.push(`The Goaldy account is in ${currency} and the broker's base currency is ${base}: only the statement and cash movements sync. Trades, dividends, conversions and value history need the two to match.`)
+    warnings.push(msg('currency_mismatch', { currency, base }))
   }
 }
 
@@ -236,14 +265,14 @@ async function writeTrades(ctx: SyncContext, run: Run, st: FlexStatement, from: 
       await ctx.goaldy.deleteTrade(link.accountId, r.externalId)
       if (r.why === 'gone') {
         add(counts, 'removed')
-        warnings.push(`${rowText(r.externalId, [r.date, '', r.kind, r.symbol])} is no longer in the broker's report: taken back.`)
+        warnings.push(msg(ROW[r.kind].takenBack, rowValues(r.externalId, [r.date, '', r.kind, r.symbol])))
       }
     } catch (e) {
       if (isApiError(e) && e.status === 404) {
         // Not this link's (the household's, another link's) or already gone: nothing taken back.
         notFound.add(r.externalId)
       } else if (rowRefusal(e)) {
-        warnings.push(`Could not take back ${rowText(r.externalId, [r.date, '', r.kind, r.symbol])}: ${refusal(e)}`)
+        warnings.push(refusal(ROW[r.kind].notTakenBack, e, rowValues(r.externalId, [r.date, '', r.kind, r.symbol])))
         stuck.add(r.externalId)
         const old = prev[r.externalId]
         if (old) next[r.externalId] = old // tried again next sync
@@ -263,7 +292,7 @@ async function writeTrades(ctx: SyncContext, run: Run, st: FlexStatement, from: 
       got = await ctx.goaldy.postTrade(link.accountId, t.request)
     } catch (e) {
       if (!rowRefusal(e)) throw e
-      warnings.push(`Goaldy did not take ${label(t)} (${t.externalId}): ${refusal(e)}`)
+      warnings.push(refusal(ROW[kindOf(t)].notWritten, e, label(t)))
       delete next[t.externalId]
       continue
     }
@@ -271,7 +300,7 @@ async function writeTrades(ctx: SyncContext, run: Run, st: FlexStatement, from: 
     const unchanged = 'unchanged' in got && got.unchanged
     if (changed.has(t.externalId)) {
       if (notFound.has(t.externalId) && unchanged) {
-        warnings.push(`Could not correct ${label(t)}: Goaldy holds ${t.externalId} as the household's or another connection's, so it was left as it is.`)
+        warnings.push(msg(ROW[kindOf(t)].notCorrected, label(t)))
       } else {
         add(counts, 'corrected')
       }
@@ -292,7 +321,9 @@ async function writeTransfers(ctx: SyncContext, run: Run, st: FlexStatement): Pr
   add(counts, 'transfers', got.created)
   add(counts, 'unchanged', got.unchanged)
   add(counts, 'before_history', got.beforeHistory)
-  for (const e of [...got.errors, ...got.warnings]) warnings.push(`Goaldy on ${t.transfers[e.index]?.description ?? `row ${e.index}`}: ${e.message}`)
+  for (const e of [...got.errors, ...got.warnings]) {
+    warnings.push(msg('goaldy_row_note', { row: t.transfers[e.index]?.description ?? `#${e.index + 1}`, said: e.message.slice(0, 200) }))
+  }
 }
 
 /** Month-end values of one statement, never on or after the current statement's day. */
@@ -370,7 +401,7 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
     }
     if (st === undefined) {
       run.error = 'plugin-error'
-      run.warnings.push(`${link.externalId} is not in the Flex Query's report: add the account to the query, or unlink it.`)
+      run.warnings.push(msg('account_not_in_report', { account: link.externalId }))
       continue
     }
     try { await writeStatement(ctx, run, st) } catch (e) { failed(ctx, run, e) }
@@ -395,11 +426,12 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
         // The deadline ends the job (its state cannot be saved then); a refused token fails it.
         if (ctx.signal.aborted || (e instanceof PluginError && e.kind === 'sign-in')) throw e
         const kind: JobError = e instanceof PluginError ? e.kind : 'provider-down'
-        const why = e instanceof Error ? e.message.slice(0, 200) : 'unknown failure'
+        // The span, then why: the reason is a message of its own (the service's, in the household's language).
+        const why = e instanceof PluginError ? msg(e.message, e.values) : msg('reason', { reason: reasonOf(e) })
         for (const run of due) {
           run.error = kind
           run.stalled = true
-          run.warnings.push(`The report from ${range.from} to ${range.to} could not be fetched (${why}): what came before is kept, and the next sync goes on from ${run.state.n}.`)
+          run.warnings.push(msg('span_not_fetched', { from: range.from, to: range.to, next: run.state.n! }), why)
         }
         paused = range.from
         break
@@ -434,7 +466,8 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   const kept = runs.filter((r) => r.error === undefined || r.stalled)
   if (runs.length > 0 && kept.length === 0) {
     const firstRun = runs[0]!
-    throw new PluginError(firstRun.error!, firstRun.warnings.at(-1) ?? 'No linked account synced.')
+    const last = firstRun.warnings.at(-1) ?? msg('no_account_synced')
+    throw new PluginError(firstRun.error!, last.key, last.values)
   }
 
   // Accounts this job was not handed keep their state as it was.
@@ -446,15 +479,29 @@ export async function syncAll(ctx: SyncContext, deps: SyncDeps): Promise<SyncOut
   }
   const dropped = fitState(next)
 
+  // Each account's warnings by key, in the household's language; none is left in `warnings`.
+  for (const r of runs) for (const w of capped(r.warnings)) ctx.warn(w.key, w.values, { account: r.link.externalId })
   const perAccount: AccountOutcome[] = runs.map((r) => ({
-    externalId: r.link.externalId, counts: r.counts, warnings: capped(r.warnings), ...(r.error ? { error: r.error } : {}),
+    externalId: r.link.externalId, counts: r.counts, warnings: [], ...(r.error ? { error: r.error } : {}),
   }))
-  const lines: string[] = []
+  // The job's lines: the first is its message, any other a warning of the job's own.
+  const lines: Msg[] = []
   const bad = runs.length - ok.length
-  if (bad > 0) lines.push(`${bad} of ${runs.length} linked account${runs.length === 1 ? '' : 's'} did not sync: see each account's warnings.`)
-  if (paused !== null) lines.push(`History is synced up to ${addDays(paused, -1)}; the next sync goes on from ${paused}.`)
-  if (dropped > 0) lines.push(`The saved state was full: the ${dropped} oldest remembered trades were forgotten, so a later change to them is not corrected.`)
-  return { perAccount, accounts, state: { ...next }, ...(lines.length > 0 ? { message: lines.join(' ') } : {}) }
+  // One link alone gets here only when its backfill stalled: it failed in part, and kept what it wrote.
+  if (bad > 0) lines.push(runs.length === 1 ? msg('account_failed') : msg('accounts_failed', { failed: bad, total: runs.length }))
+  if (paused !== null) lines.push(msg('history_paused', { through: addDays(paused, -1), next: paused }))
+  if (dropped > 0) lines.push(msg('state_full', { count: dropped }))
+  const [message, ...more] = lines
+  for (const w of more) ctx.warn(w.key, w.values)
+  return {
+    perAccount, accounts, state: { ...next },
+    ...(message ? { message: message.key, ...(message.values ? { messageValues: message.values } : {}) } : {}),
+  }
+}
+
+/** A failure that is not the plugin's own, as a short text: an exception's message. */
+function reasonOf(e: unknown): string {
+  return (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').trim().slice(0, 200) || '?'
 }
 
 /** The current statement's day, before which every month-end value lies. */

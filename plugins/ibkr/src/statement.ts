@@ -8,23 +8,24 @@ import type { StatementPosition, StatementRequest } from '@goaldy/sdk'
 import { baseCurrencyOf } from './accounts.ts'
 import { decimal, decimalText, fitsGoaldyQuantity, QUANTITY_DECIMALS } from './money.ts'
 import { toMajor, type FlexStatement } from './report.ts'
+import { msg, type Msg } from './messages.ts'
 import { leftOut, securityKind } from './securities.ts'
 
 export interface PlannedStatement {
   request: StatementRequest
-  warnings: string[]
+  warnings: Msg[]
 }
 
 export function statementFor(statement: FlexStatement): PlannedStatement {
   const base = baseCurrencyOf(statement)
-  const warnings: string[] = []
+  const warnings: Msg[] = []
   const positions: StatementPosition[] = []
   for (const p of statement.positions) {
     const kind = securityKind(p.assetCategory, p.subCategory)
     if (kind === null) { warnings.push(leftOut(p.symbol, p.assetCategory)); continue }
-    if (p.position < 0n || p.side.toLowerCase() === 'short') { warnings.push(`${p.symbol} is a short position: left out.`); continue }
+    if (p.position < 0n || p.side.toLowerCase() === 'short') { warnings.push(msg('short_position', { symbol: p.symbol })); continue }
     if (p.position === 0n) continue
-    if (!fitsGoaldyQuantity(p.position)) { warnings.push(`${p.symbol}: ${decimalText(p.position)} shares has more than the ${QUANTITY_DECIMALS} decimals Goaldy holds: left out.`); continue }
+    if (!fitsGoaldyQuantity(p.position)) { warnings.push(msg('position_too_precise', { symbol: p.symbol, quantity: decimalText(p.position), decimals: QUANTITY_DECIMALS })); continue }
     positions.push({
       symbol: p.symbol,
       ...(p.isin ? { isin: p.isin } : {}),

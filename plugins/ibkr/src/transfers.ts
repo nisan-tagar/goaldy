@@ -9,22 +9,23 @@
  * converts when it reports), and is never deleted.
  */
 import type { FeedTransaction, JobAccount } from '@goaldy/sdk'
+import { msg, type Msg } from './messages.ts'
 import { toMajor, type FlexStatement } from './report.ts'
 
 const TYPE = 'Deposits/Withdrawals'
 
 export interface PlannedTransfers {
   transfers: FeedTransaction[]
-  warnings: string[]
+  warnings: Msg[]
 }
 
 export function transfersFor(statement: FlexStatement, account: JobAccount): PlannedTransfers {
   const rows: FeedTransaction[] = []
-  const warnings: string[] = []
+  const warnings: Msg[] = []
   for (const c of statement.cashTransactions) {
     if (c.type !== TYPE || c.date < account.historyFrom) continue
     const amount = toMajor(c.amount, c.currency)
-    if (amount === 0) { warnings.push(`The ${c.currency} cash movement ${c.transactionID} on ${c.date} rounds to nothing: not logged.`); continue }
+    if (amount === 0) { warnings.push(msg('cash_movement_rounds', { currency: c.currency, id: c.transactionID, date: c.date })); continue }
     rows.push({
       accountId: account.accountId,
       date: c.date,

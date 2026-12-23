@@ -4,6 +4,7 @@
  * `toMajor` rounds once to the currency's minor unit and only then makes the number a feed route
  * takes.
  */
+import type { MessageValues } from '@goaldy/sdk'
 import { PluginError } from '@goaldy/sdk/plugin'
 import { XMLParser } from 'fast-xml-parser'
 
@@ -126,7 +127,8 @@ export interface FlexReport {
   statements: FlexStatement[]
 }
 
-const fail = (message: string): never => { throw new PluginError('plugin-error', message) }
+/** Fails the job as `plugin-error` with a keyed message (`locales/<tag>.json`, `messages`). */
+const fail = (key: string, values?: MessageValues): never => { throw new PluginError('plugin-error', key, values) }
 
 const DECIMAL = /^([+-]?)(\d*)(?:\.(\d*))?$/
 
@@ -136,7 +138,7 @@ const DECIMAL = /^([+-]?)(\d*)(?:\.(\d*))?$/
  */
 export function exact(decimal: string): Exact {
   const m = DECIMAL.exec(decimal.trim())
-  if (!m || (m[2] === '' && (m[3] ?? '') === '')) return fail(`"${decimal.slice(0, 40)}" is not a decimal number.`)
+  if (!m || (m[2] === '' && (m[3] ?? '') === '')) return fail('not_a_decimal', { value: decimal.slice(0, 40) })
   const [, sign, whole, fraction = ''] = m
   let units = BigInt(whole || '0') * ONE + BigInt(fraction.slice(0, SCALE).padEnd(SCALE, '0'))
   if (fraction.length > SCALE && fraction[SCALE]! >= '5') units += 1n
@@ -150,7 +152,7 @@ function digitsOf(currency: string): number {
     try {
       d = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
     } catch {
-      return fail(`"${currency.slice(0, 12)}" is not a currency code.`)
+      return fail('not_a_currency', { value: currency.slice(0, 12) })
     }
     minorDigits.set(currency, d)
   }
@@ -173,7 +175,6 @@ export function toMajor(value: Exact, currency: string): number {
 }
 
 const FLEX_DATE = /^(\d{4})-?(\d{2})-?(\d{2})(?:;(\d{2})(\d{2})(\d{2}))?$/
-const DATE_TIME_FORMAT = 'yyyyMMdd;HHmmss'
 
 function dateParts(value: string): { date: string; time: string | null } {
   const text = value.trim()
@@ -181,18 +182,18 @@ function dateParts(value: string): { date: string; time: string | null } {
   if (!m) {
     // A date and time joined by anything but ";" (or by nothing): name the one format the plugin reads.
     if (/^\d{8}\D?\d{6}$/.test(text) || /^\d{8}[^;]/.test(text)) {
-      return fail(`"${value.slice(0, 40)}" is not a date and time in ${DATE_TIME_FORMAT}: set the Flex Query's date format to yyyyMMdd, its time format to HHmmss and its separator to ";".`)
+      return fail('not_a_date_time', { value: value.slice(0, 40) })
     }
-    return fail(`"${value.slice(0, 40)}" is not a date in yyyyMMdd: set the Flex Query's date format to yyyyMMdd.`)
+    return fail('not_a_date', { value: value.slice(0, 40) })
   }
   const date = `${m[1]}-${m[2]}-${m[3]}`
   const d = new Date(`${date}T00:00:00Z`)
   if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) {
-    return fail(`"${value.slice(0, 40)}" is not a date in yyyyMMdd: set the Flex Query's date format to yyyyMMdd.`)
+    return fail('not_a_date', { value: value.slice(0, 40) })
   }
   if (m[4] === undefined) return { date, time: null }
   if (Number(m[4]) > 23 || Number(m[5]) > 59 || Number(m[6]) > 59) {
-    return fail(`"${value.slice(0, 40)}" has no real time of day: a time is HHmmss, from 000000 to 235959.`)
+    return fail('no_time_of_day', { value: value.slice(0, 40) })
   }
   return { date, time: `${m[4]}:${m[5]}:${m[6]}` }
 }
@@ -228,7 +229,7 @@ function reader(name: string, el: Element) {
     const t = typeof v === 'string' ? v.trim() : ''
     return t !== '' ? t : null
   }
-  const need = (attr: string): string => raw(attr) ?? fail(`The report's ${name} has no ${attr}: tick it in the Flex Query.`)
+  const need = (attr: string): string => raw(attr) ?? fail('field_missing', { element: name, field: attr })
   return {
     text: (attr: string): string => raw(attr) ?? '',
     need,
@@ -340,10 +341,10 @@ export function parseReport(xml: string): FlexReport {
   try {
     doc = parser.parse(xml)
   } catch {
-    return fail('The answer is not a Flex report: it is not XML.')
+    return fail('not_xml')
   }
   const root = isElement(doc) ? doc.FlexQueryResponse : undefined
-  if (!isElement(root)) return fail('The answer is not a Flex report.')
+  if (!isElement(root)) return fail('not_a_report')
   const statements = rowsOf(root.FlexStatements, 'FlexStatement').map(statementOf)
   return { statements }
 }

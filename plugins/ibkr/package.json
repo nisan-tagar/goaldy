@@ -12,6 +12,6 @@
     "fast-xml-parser": "5.12.1"
   },
   "devDependencies": {
-    "@goaldy/sdk": "13.0.0"
+    "@goaldy/sdk": "13.1.0"
   }
 }

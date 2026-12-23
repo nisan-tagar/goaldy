@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { exact, parseReport, type FlexStatement } from '../src/report.ts'
 import { statementFor } from '../src/statement.ts'
+import { text } from './text.ts'
 
 const recorded = readFileSync(new URL('./fixtures/report.xml.txt', import.meta.url), 'utf8')
 const [one, two] = parseReport(recorded).statements as [FlexStatement, FlexStatement]
@@ -31,7 +32,7 @@ test('a position is stated in its own currency; an option is left out with a war
   assert.deepEqual(request.cash, [{ currency: 'USD', amount: 850 }, { currency: 'EUR', amount: 0 }])
   assert.deepEqual(request.reportedTotal, { amount: 2385.8, currency: 'USD' })
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0]!, /ACME {2}261218C00200000/)
+  assert.match(text(warnings[0]!), /ACME {2}261218C00200000/)
 })
 
 test('a short position, a bond and a future are each left out with a warning naming the symbol', () => {
@@ -47,7 +48,7 @@ test('a short position, a bond and a future are each left out with a warning nam
   }
   const { request, warnings } = statementFor(statement)
   assert.deepEqual(request.positions.map((p) => [p.symbol, p.kind]), [['MUTF', 'mutual_fund']])
-  assert.deepEqual(warnings.map((w) => w.split(' ')[0]), ['SHRT', 'BND1', 'FUT1'])
+  assert.deepEqual(warnings.map((w) => text(w).split(' ')[0]), ['SHRT', 'BND1', 'FUT1'])
 })
 
 test('without value points there is no reported total; without cost there is no cost', () => {
@@ -72,5 +73,5 @@ test('a quantity with more decimals than Goaldy holds is left out with a warning
   const acme = one.positions[0]!
   const { request, warnings } = statementFor({ ...one, positions: [{ ...acme, symbol: 'TINY', position: exact('0.00012345'), markPrice: exact('0.0067123456') }] })
   assert.deepEqual(request.positions, [])
-  assert.match(warnings[0]!, /TINY: 0\.00012345 shares has more than the 6 decimals Goaldy holds/)
+  assert.match(text(warnings[0]!), /TINY: 0\.00012345 shares has more than the 6 decimals Goaldy holds/)
 })
