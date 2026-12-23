@@ -1,13 +1,14 @@
 // node --test scripts/*.test.mjs
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { deflateSync } from 'node:zlib'
 import { CATALOGUE_BUDGET_BYTES, CatalogueError, buildCatalogue, versionOfTag, writeCatalogue } from './build-catalogue.mjs'
 import { CATALOGUE_MAX_BYTES, versionBelow } from './lib/plugin-rules.mjs'
+import { releaseAssetName } from './lib/plugin-files.mjs'
 
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 
@@ -42,9 +43,10 @@ function fixture({ releases, plugins = ['example'], icon = png() }) {
     mkdirSync(join(pluginsDir, id), { recursive: true })
     writeFileSync(join(pluginsDir, id, 'icon.png'), icon)
   }
-  for (const [tag, m, main = Buffer.from(`// ${tag}\n`)] of releases) {
+  for (const [tag, m, main = Buffer.from(`// ${tag}\n`), files = {}] of releases) {
     mkdirSync(join(releasesDir, tag), { recursive: true })
     writeFileSync(join(releasesDir, tag, 'main.js'), main)
+    for (const [path, bytes] of Object.entries(files)) writeFileSync(join(releasesDir, tag, releaseAssetName(path)), bytes)
     writeFileSync(join(releasesDir, tag, 'manifest.json'), Buffer.isBuffer(m) ? m : JSON.stringify(m, null, 2))
   }
   return { root, releasesDir, pluginsDir }
@@ -196,4 +198,80 @@ test('an empty catalogue replaces a non-empty one when no plugin folder is left;
   // A folder left with no release yet, every listed one gone: still refused as empty.
   const h = fixture({ plugins: ['other'], releases: [] })
   assert.throws(() => buildCatalogue({ ...h, previous: listed('example') }), /would be empty/)
+})
+
+// ── A version's files (SDK 13.1): listed by the built manifest, published beside the catalogue ──
+
+/** The five files of the SDK's own fixture plugin, and the built manifest that lists them. */
+function packed() {
+  const files = {
+    'CHANGELOG.md': Buffer.from('# Changelog\n\n## 1.1.0\n\n- Setup help.\n'),
+    'README.he.md': Buffer.from('# דוגמה\n'),
+    'README.md': Buffer.from('# Example\n\nBalances from Example.\n'),
+    'destinations.json': Buffer.from('{"network":["api.example.com"],"browser":[]}\n'),
+    'doc-assets/setup.png': png(32, 32),
+  }
+  const listed = Object.fromEntries(Object.entries(files).map(([p, b]) => [p, sha(b)]))
+  return { files, listed }
+}
+const release = (version, { files, listed }, extra = {}) => [`example-${version}`, manifest('example', version, { files: listed, ...extra }), undefined, files]
+
+test('a version\'s files are the built manifest\'s, with no hashes of the catalogue\'s own, and each is written at its derived path', () => {
+  const p = packed()
+  const f = fixture({ releases: [release('1.1.0', p)] })
+  const built = buildCatalogue(f)
+  const v = built.catalogue.plugins[0].versions[0]
+  assert.deepEqual(v.manifest.files, p.listed)
+  assert.deepEqual(Object.keys(v).sort(), ['mainUrl', 'manifest', 'manifestUrl', 'sha256Main', 'sha256Manifest'])
+  const out = join(f.root, 'site')
+  writeCatalogue(out, built)
+  for (const [path, bytes] of Object.entries(p.files)) assert.deepEqual(readFileSync(join(out, 'plugins', 'files', 'example', '1.1.0', path)), bytes, path)
+})
+
+test('a release whose files are not the ones its manifest lists is refused', () => {
+  const p = packed()
+  const changed = { ...p, files: { ...p.files, 'README.md': Buffer.from('# Something else\n') } }
+  assert.throws(() => buildCatalogue(fixture({ releases: [release('1.1.0', changed)] })), (e) => e instanceof CatalogueError && /example-1\.1\.0\/README\.md is not the file its manifest lists/.test(e.message))
+  const { 'doc-assets/setup.png': _gone, ...rest } = p.files
+  assert.throws(() => buildCatalogue(fixture({ releases: [release('1.1.0', { ...p, files: rest })] })), /example-1\.1\.0\/doc-assets-setup\.png is missing/)
+  const stray = { ...p, files: { ...p.files, 'README.fr.md': Buffer.from('# Exemple\n') } }
+  assert.throws(() => buildCatalogue(fixture({ releases: [release('1.1.0', stray)] })), /README\.fr\.md is in the release and not in its manifest's files/)
+  const outside = { files: {}, listed: { '../../main.js': 'a'.repeat(64) } }
+  assert.throws(() => buildCatalogue(fixture({ releases: [release('1.1.0', outside)] })), /not a file a plugin ships/)
+  const big = { files: { 'README.md': Buffer.alloc(64 * 1024 + 1, 0x61) }, listed: { 'README.md': sha(Buffer.alloc(64 * 1024 + 1, 0x61)) } }
+  assert.throws(() => buildCatalogue(fixture({ releases: [release('1.1.0', big)] })), /README\.md is 65537 bytes, over 65536/)
+})
+
+test('a file replaced after it was listed changes the manifest\'s hash: the published catalogue catches it', () => {
+  const p = packed()
+  const f = fixture({ releases: [release('1.1.0', p)] })
+  const { catalogue: published } = buildCatalogue(f)
+  const other = Buffer.from('# Replaced\n')
+  writeFileSync(join(f.releasesDir, 'example-1.1.0', 'README.md'), other)
+  writeFileSync(join(f.releasesDir, 'example-1.1.0', 'manifest.json'), JSON.stringify(manifest('example', '1.1.0', { files: { ...p.listed, 'README.md': sha(other) } }), null, 2))
+  assert.throws(() => buildCatalogue({ ...f, previous: published }), /not the ones the published catalogue lists/)
+})
+
+test('a 13.0 release lists no files and keeps its notes; a version with a CHANGELOG.md has no notes', () => {
+  const p = packed()
+  const f = fixture({ releases: [['example-1.0.0', manifest('example', '1.0.0')], release('1.1.0', p)] })
+  const meta = [{ tag_name: 'example-1.0.0', body: 'First release.' }, { tag_name: 'example-1.1.0', body: 'Built from abc.' }]
+  const built = buildCatalogue({ ...f, meta })
+  const [v11, v10] = built.catalogue.plugins[0].versions
+  assert.equal(v10.notes, 'First release.')
+  assert.equal('files' in v10.manifest, false)
+  assert.equal(v11.notes, undefined)
+  const out = join(f.root, 'site')
+  writeCatalogue(out, built)
+  assert.deepEqual(readdirSync(join(out, 'plugins', 'files', 'example')), ['1.1.0'])
+})
+
+test('a version written before keeps no file a later build dropped', () => {
+  const p = packed()
+  const f = fixture({ releases: [release('1.1.0', p)] })
+  const out = join(f.root, 'site')
+  mkdirSync(join(out, 'plugins', 'files', 'gone', '0.1.0'), { recursive: true })
+  writeFileSync(join(out, 'plugins', 'files', 'gone', '0.1.0', 'README.md'), 'old')
+  writeCatalogue(out, buildCatalogue(f))
+  assert.deepEqual(readdirSync(join(out, 'plugins', 'files')), ['example'])
 })

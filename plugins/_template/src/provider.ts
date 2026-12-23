@@ -32,6 +32,8 @@ export const provider: SyncProvider = {
         .filter((b) => b.externalId === link.externalId && b.asOf >= link.historyFrom)
         .map((b) => ({ asOfDate: b.asOf, value: b.value }))
       if (rows.length > 0) await ctx.goaldy.putValuations(link.accountId, rows)
+      // A key from locales/<lang>.json "messages": Goaldy shows it in the household's language.
+      else ctx.warn('no_balance', { account: link.externalId }, { account: link.externalId })
       perAccount.push({ externalId: link.externalId, counts: { valuations: rows.length }, warnings: [] })
     }
     return { perAccount, accounts }

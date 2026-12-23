@@ -7,7 +7,10 @@
  *     [--built <dir> --rebuilt <dir>] [--out <file>] [--json]
  *
  * --built and --rebuilt are two `goaldy-plugin build` outputs of the same source in two folders:
- * their hashes go in the report, and they must be equal; the built main.js is scanned too.
+ * their hashes go in the report, and they must be equal; the built main.js is scanned too, and the
+ * built manifest's `files` must list each of the folder's plugin files with its SHA-256.
+ * The plugin's files (README.md, CHANGELOG.md, doc-assets/*.png: lib/plugin-files.mjs) are held to
+ * the SDK's rules, official and community plugins alike, the template and the sample too.
  * The report (written to --out, or printed with --json) holds findings at three levels (`error`
  * fails the check; `warning` and `info` are for the reviewer), what changed since the base
  * (permissions, abilities, destinations, settings, dependencies), the build's hashes and what the
@@ -25,10 +28,14 @@ import { builtinModules } from 'node:module'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
+import { VERSION_PATTERN } from '@goaldy/sdk'
 import {
-  ABILITIES, EXACT_VERSION, MAIN_MAX_BYTES, MANIFEST_MAX_BYTES, PERMISSIONS, PLUGIN_ID_PATTERN, SDK_PLACEHOLDER, VERSION_PATTERN,
+  ABILITIES, EXACT_VERSION, MAIN_MAX_BYTES, MANIFEST_MAX_BYTES, PERMISSIONS, PLUGIN_ID_PATTERN, SDK_PLACEHOLDER,
   iconProblem, sha256, versionBelow,
 } from './lib/plugin-rules.mjs'
+import {
+  ASSETS_DIR, changelogSections, isImagePath, isPluginFilePath, packedName, pluginFileProblem, pluginFilesProblem,
+} from './lib/plugin-files.mjs'
 import { fitPluginReport, validPluginReport } from './lib/report-shape.mjs'
 
 /** npm runs these on install or pack: a plugin has none. */
@@ -237,8 +244,12 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
   // ── What the template leaves behind ──
   if (!template) {
     const readme = existsSync(join(dir, 'README.md')) ? readFileSync(join(dir, 'README.md'), 'utf8') : ''
-    if (readme.startsWith('# Plugin template')) add('error', 'template', 'README.md is the template\'s: say what this plugin is', 'README.md')
+    // The template's README is a skeleton of a plugin's page that says so in its first paragraph.
+    if (readme.startsWith('# Plugin template') || readme.includes('Plugin template: replace') || readme.includes('Balances from My Provider, once or twice a day.')) add('error', 'template', 'README.md is the template\'s: say what this plugin is', 'README.md')
   }
+
+  // ── The plugin's files: its page in Goaldy ──
+  report.files = pluginFiles(dir, tree, manifest, add)
 
   // ── Manifest ──
   if (manifest === undefined) add('error', 'manifest', 'manifest.json is not JSON')
@@ -273,6 +284,9 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
   if (report.status === 'new' && !template) add('info', 'version', `a new plugin, at ${report.version}`)
 
   // ── Destinations ──
+  // The SDK does not export destinations.json's shape (its schema needs zod), so the check reads
+  // it itself, kept to what the review needs: two lists of host names. The build applies the SDK's
+  // full schema (its 50 hosts a list) in CI.
   const dest = tryJson(join(dir, 'destinations.json'))
   const destOk = dest && Array.isArray(dest.network) && Array.isArray(dest.browser)
   if (dest !== null && !destOk) add('error', 'destinations', 'destinations.json: { "network": [hosts], "browser": [hosts] }')
@@ -304,7 +318,13 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
     const bytes = readFileSync(join(dir, f))
     const ext = extname(f).toLowerCase()
     if (f === manifest?.icon) continue
-    if (isBinary(bytes)) { add('error', 'files', 'a binary file: only the icon may be one', f); continue }
+    if (f.startsWith(`${ASSETS_DIR}/`)) continue // the plugin's pictures: held to their own rules above
+    if (isBinary(bytes)) {
+      // A picture in docs/ is one left from before doc-assets/: say where it goes, once.
+      if (/^docs\/[^/]+\.png$/i.test(f)) add('error', 'doc-assets', `a plugin's pictures live in ${ASSETS_DIR}/; rename the ${f.split('/')[0]} folder to ${ASSETS_DIR}`, f)
+      else add('error', 'files', 'a binary file: only the icon may be one', f)
+      continue
+    }
     if (/\.(?:wasm|node|so|dylib|dll|exe)$/i.test(f) || /\.min\.[cm]?js$/i.test(f)) { add('error', 'files', 'compiled or minified code', f); continue }
     if (!TEXT.has(ext) && !PLAIN_NAMES.has(basename(f))) { add('error', 'files', `a kind of file the check does not read (${ext || 'no extension'}): source, JSON, Markdown or the icon only`, f); continue }
     if (f === 'package-lock.json') continue
@@ -411,7 +431,7 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
 
   // ── The build ──
   if (built) {
-    const b = buildInfo(built, manifest, sdkPin, add)
+    const b = buildInfo(built, manifest, sdkPin, add, report.files)
     const r = rebuilt ? buildInfo(rebuilt, manifest, sdkPin, () => {}) : null
     report.build = { ...b, reproducible: r ? r.sha256Main === b.sha256Main && r.sha256Manifest === b.sha256Manifest : null }
     if (r && !report.build.reproducible) add('error', 'reproducible', 'two builds of the same source differ: the published main.js must be reproducible from source')
@@ -455,7 +475,66 @@ export function summary(report) {
   return lines
 }
 
-function buildInfo(dir, manifest, sdkPin, add) {
+/**
+ * The folder's plugin files (lib/plugin-files.mjs), each held to the SDK's rules: what the build
+ * packs, read without installing anything. Returns `[{ path, bytes, sha256 }]`, sorted; the
+ * report keeps the path and the bytes.
+ */
+function pluginFiles(dir, tree, manifest, add) {
+  for (const name of readdirSync(dir).sort()) {
+    const expected = packedName(name)
+    if (expected !== null && expected !== name) add('error', 'plugin-file', `${name}: name it ${expected}, as Goaldy reads it on every system`, name)
+  }
+  // Which files are read is the build's choice (the top-level README*.md, CHANGELOG.md and
+  // destinations.json, and all of doc-assets/); whether each one may ship is the SDK's.
+  const paths = tree.files.filter((f) => (!f.includes('/') && (/^README(?:\.[^/]*)?\.md$/.test(f) || f === 'CHANGELOG.md' || f === 'destinations.json')) || isImagePath(f))
+  const all = {}
+  const out = []
+  let refused = false
+  for (const path of paths) {
+    const bytes = readFileSync(join(dir, path))
+    all[path] = bytes
+    const problem = pluginFileProblem(path, bytes)
+    if (problem !== null) {
+      // The SDK's words; the check's name says which kind of rule it is.
+      const kind = isPluginFilePath(path) ? 'file-limit' : isImagePath(path) ? 'doc-assets' : 'plugin-file'
+      add('error', kind, problem, path)
+      refused = true
+      continue
+    }
+    out.push({ path, bytes: bytes.length, sha256: sha256(bytes) })
+  }
+  // Each file passed: what is left of the SDK's verdict on the set is a count.
+  const counts = refused ? null : pluginFilesProblem(all)
+  if (counts !== null) add('error', /images/.test(counts) ? 'images-max' : 'files-max', counts)
+  const changelog = join(dir, 'CHANGELOG.md')
+  if (!existsSync(changelog)) add('error', 'changelog-missing', 'CHANGELOG.md is missing')
+  else if (typeof manifest?.version === 'string' && !changelogSections(readFileSync(changelog, 'utf8')).some((c) => c.version === manifest.version)) {
+    add('error', 'changelog-version', `CHANGELOG.md has no ## ${manifest.version.slice(0, 80)} section: add one for the version manifest.json names`, 'CHANGELOG.md')
+  }
+  return out
+}
+
+/**
+ * The built manifest's `files` against the folder's: the same paths, each SHA-256 the source
+ * file's, and each file in the output holding those very bytes.
+ */
+function builtFilesProblems(dir, out, files, add) {
+  const listed = isObject(out.files) ? out.files : null
+  if (files.length > 0 && listed === null) {
+    add('error', 'build-files', 'the built manifest lists no files: README.md and CHANGELOG.md reach Goaldy only from @goaldy/sdk 13.1.0 on; pin it')
+    return
+  }
+  const want = Object.fromEntries(files.map((f) => [f.path, f.sha256]))
+  for (const path of [...new Set([...Object.keys(want), ...Object.keys(listed ?? {})])].sort()) {
+    if (!(path in want)) { add('error', 'build-files', `the built manifest lists ${path.slice(0, 120)}, which the folder does not ship`); continue }
+    if (listed[path] !== want[path]) { add('error', 'build-files', `the built manifest gives ${path} another SHA-256 than the folder's file`, path); continue }
+    const st = lstatSync(join(dir, path), { throwIfNoEntry: false })
+    if (!st?.isFile() || sha256(readFileSync(join(dir, path))) !== want[path]) add('error', 'build-files', `the build output's ${path} is not the folder's file`, path)
+  }
+}
+
+function buildInfo(dir, manifest, sdkPin, add, files = []) {
   const mainPath = join(dir, 'main.js')
   const manifestPath = join(dir, 'manifest.json')
   if (!existsSync(mainPath) || !existsSync(manifestPath)) { add('error', 'build', 'the build wrote no main.js or manifest.json'); return { sha256Main: null, sha256Manifest: null } }
@@ -467,7 +546,14 @@ function buildInfo(dir, manifest, sdkPin, add) {
   if (main.length > MAIN_MAX_BYTES) add('error', 'build', `main.js is ${main.length} bytes, over the host's ${MAIN_MAX_BYTES}`)
   if (mf.length > MANIFEST_MAX_BYTES) add('error', 'build', `manifest.json is ${mf.length} bytes, over the host's ${MANIFEST_MAX_BYTES}`)
   if (out.id !== manifest?.id || out.version !== manifest?.version) add('error', 'build', 'the built manifest names another id or version')
-  if (sdkPin && sdkPin !== SDK_PLACEHOLDER && out.minAppVersion !== sdkPin) add('error', 'build', `the built minAppVersion ${out.minAppVersion} is not the pinned SDK ${sdkPin}`)
+  // minAppVersion is the release the contract last changed in, so it may be below the pinned SDK
+  // (13.1.1 builds 13.1.0), never above it.
+  if (sdkPin && sdkPin !== SDK_PLACEHOLDER && VERSION_PATTERN.test(String(sdkPin))) {
+    const min = out.minAppVersion
+    if (typeof min !== 'string' || !VERSION_PATTERN.test(min)) add('error', 'build', `the built minAppVersion ${JSON.stringify(min ?? null).slice(0, 80)} is not a version`)
+    else if (versionBelow(sdkPin, min)) add('error', 'build', `the built minAppVersion ${min} is above the pinned SDK ${sdkPin}`)
+  }
+  builtFilesProblems(dir, out, files, add)
   return { sha256Main: sha256(main), sha256Manifest: sha256(mf), bytesMain: main.length, bytesManifest: mf.length, minAppVersion: out.minAppVersion ?? null }
 }
 

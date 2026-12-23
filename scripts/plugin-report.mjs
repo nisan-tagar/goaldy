@@ -144,6 +144,10 @@ export function render(raw, { tests = 'unknown', inspect = 'unknown', checksChan
       push(`**Build:** main.js ${code(b.sha256Main, 64)} (${Number.isInteger(b.bytesMain) ? b.bytesMain : '?'} bytes), manifest.json ${code(b.sha256Manifest, 64)}, from source ${code(p.treeHash, 64)}, built with SDK ${code(b.minAppVersion, 40)}; reproduced: **${b.reproducible === true ? 'yes' : b.reproducible === false ? 'NO' : 'not checked'}**.`)
       push('')
     }
+    if (Array.isArray(p.files) && p.files.length) {
+      push(`**Plugin files** (read them like code): ${p.files.slice(0, 20).map((f) => `${code(f.path, 80)} ${Number.isInteger(f.bytes) ? f.bytes : '?'} bytes`).join(', ')}${p.files.length > 20 ? ` and ${p.files.length - 20} more` : ''}.`)
+      push('')
+    }
     if (p.bundle && typeof p.bundle === 'object') {
       const u = p.bundle
       push(`**Bundled:** ${u.inputs} files from ${u.packages.length} packages: ${listOf(u.packages, 40, 80)}.`)

@@ -1,16 +1,20 @@
-# Plugin template
+# My Plugin
 
-Copy this folder to `plugins/<your-plugin-id>/` and make it yours. The whole guide:
-[docs/plugins/authoring.md](../../docs/plugins/authoring.md). An agent can follow
-[the write-a-goaldy-plugin skill](../../.claude/skills/write-a-goaldy-plugin/SKILL.md).
+Plugin template: replace every line of this file. Goaldy shows it as the plugin's page, before
+anyone installs it. Keep it short and true.
 
-| File | What it is |
-|---|---|
-| `manifest.json` | id, name, version, permissions, settings |
-| `locales/en.json` | the description and the setting labels the household reads |
-| `destinations.json` | every host the plugin calls, and every site its browser opens |
-| `src/api.ts` | the provider's own API: the only file that talks to it |
-| `src/provider.ts` | `check`, `discover`, `sync` |
-| `src/main.ts` | the entry; leave it as it is |
-| `test/` | tests against the SDK's fake Goaldy: `npm test` |
-| `icon.png` | a PNG, at most 256 px and 64 kB |
+Balances from My Provider, once or twice a day.
+
+## What it syncs
+
+- The balance of each account you connect, as its value on the day of the sync.
+
+## Set up
+
+1. In My Provider, create an API token that can only read.
+2. In Goaldy, add a connection and paste the token.
+
+## What it leaves out
+
+- Transactions and holdings: only balances.
+- History: the first sync writes today's balance, not the past.

@@ -1,7 +1,8 @@
 name: Landing page
 
-# Publishes site/ to GitHub Pages, with the plugin catalogue beside it: plugins.json and each
-# plugin's icon, built by scripts/build-catalogue.mjs from every plugin release. Settings › Pages ›
+# Publishes site/ to GitHub Pages, with the plugin catalogue beside it: plugins.json, each
+# plugin's icon and each released version's files (README, CHANGELOG, pictures) at
+# plugins/files/<id>/<version>/<path>, built by scripts/build-catalogue.mjs from every plugin release. Settings › Pages ›
 # Source must be "GitHub Actions" once; after that every push to main that touches site/ or the
 # catalogue's script redeploys, and plugin-publish.yml calls this after each release. The
 # catalogue is checked against the one published now: a release whose files changed since it was
@@ -9,7 +10,7 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**']
+    paths: ['site/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json']
   workflow_dispatch:
   workflow_call:
 
@@ -35,6 +36,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
+      - name: Install the catalogue build's one dependency, @goaldy/sdk, from its lockfile
+        run: (cd scripts && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/)
       - name: Download every plugin release and the published catalogue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +55,9 @@ jobs:
             [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue
             for tag in $(jq -r --arg id "$id" '.[].tag_name | select(startswith($id + "-"))' "$RUNNER_TEMP/releases.json"); do
               [[ "${tag#"$id"-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || continue
-              gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p main.js -p manifest.json -D "$RUNNER_TEMP/releases/$tag"
+              # main.js, manifest.json and the plugin's files (flat names); the build refuses a file the manifest does not list.
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p main.js -p manifest.json -p 'README*.md' -p CHANGELOG.md \
+                -p destinations.json -p 'doc-assets-*.png' -D "$RUNNER_TEMP/releases/$tag"
             done
           done
           code=$(curl -sS -o "$RUNNER_TEMP/previous.json" -w '%{http_code}' "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/plugins.json" || echo 000)
