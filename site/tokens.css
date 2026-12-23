@@ -1,4 +1,4 @@
-/* Goaldy colour tokens: the app's palette (apps/web/lib/theme/palette.ts), shared by the landing
+/* Goaldy colour tokens: the app's palette, shared by the landing
    page and the docs site. Light by default; dark by prefers-color-scheme, or by the docs' theme
    switch ([data-theme]), which wins over the system setting in both directions. */
 :root, :root[data-theme='light'] {
