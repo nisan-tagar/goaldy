@@ -120,7 +120,7 @@ say "Release and catalogue"
 if [ -n "${SMOKE_SDK_TARBALL:-}" ]; then
   (cd "$ROOT/scripts" && npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund "$SMOKE_SDK_TARBALL" > /dev/null)
 else
-  (cd "$ROOT/scripts" && npm ci --ignore-scripts --no-audit --no-fund > /dev/null)
+  (cd "$ROOT/scripts" && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ > /dev/null)
 fi
 mkdir -p "$T/www/release/nisan-tagar/goaldy/releases/download/sample-$VERSION"
 node "$ROOT/scripts/release-files.mjs" --built "$T/build/sample" --out "$T/releases/sample-$VERSION" > /dev/null

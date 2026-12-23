@@ -42,7 +42,7 @@ import {
   CATALOGUE_MAX_BYTES, MAIN_MAX_BYTES, MANIFEST_MAX_BYTES, PLUGIN_ID_PATTERN, PLUGINS_MAX, VERSION_PATTERN, VERSIONS_MAX,
   byVersionDesc, iconProblem, manifestProblem, pluginAssetUrls, sha256,
 } from './lib/plugin-rules.mjs'
-import { isPluginFilePath, manifestFilesProblem, maxBytesOf, pathOfReleaseAsset, releaseAssetName } from './lib/plugin-files.mjs'
+import { isPluginFilePath, manifestFilesProblem, maxBytesOf, pathOfReleaseAsset, pluginFileProblem, releaseAssetName } from './lib/plugin-files.mjs'
 
 export const DEFAULT_ORIGIN = 'https://nisan-tagar.github.io/goaldy'
 const SOURCE_BASE = 'https://github.com/nisan-tagar/goaldy/tree/main/plugins/'
@@ -171,6 +171,8 @@ function releaseFiles(dir, tag, listed) {
     const name = releaseAssetName(path)
     const bytes = readBounded(join(dir, name), maxBytesOf(path), `${tag}/${name}`)
     if (sha256(bytes) !== hash) throw new CatalogueError(`${tag}/${path} is not the file its manifest lists: its SHA-256 differs. Nothing is published.`)
+    const problem = pluginFileProblem(path, bytes)
+    if (problem !== null) throw new CatalogueError(`${tag}: ${problem}. Nothing is published.`)
     out.push([path, bytes])
   }
   for (const name of readdirSync(dir).sort()) {

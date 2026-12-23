@@ -5,6 +5,6 @@
     "token": { "label": "API token", "help": "My Provider shows it once, when you create it." }
   },
   "messages": {
-    "no_balance": "No balance for {account} since its History from."
+    "no_balance": "No balance for {account} since the date its history starts."
   }
 }
