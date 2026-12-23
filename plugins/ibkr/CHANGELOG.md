@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- The plugin has its own icon.
+
 ## 0.1.0
 
 The first release.
