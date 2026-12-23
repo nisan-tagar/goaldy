@@ -116,9 +116,16 @@ echo "built sample $VERSION, asking $PERMS"
 
 # ─── 3. The release and the catalogue, as plugin-publish.yml and pages.yml make them ──
 say "Release and catalogue"
-mkdir -p "$T/releases/sample-$VERSION" "$T/www/release/nisan-tagar/goaldy/releases/download/sample-$VERSION"
-cp "$T/build/sample/main.js" "$T/build/sample/manifest.json" "$T/releases/sample-$VERSION/"
-cp "$T/build/sample/main.js" "$T/build/sample/manifest.json" "$T/www/release/nisan-tagar/goaldy/releases/download/sample-$VERSION/"
+# The scripts' one dependency, @goaldy/sdk: the same as the sample's.
+if [ -n "${SMOKE_SDK_TARBALL:-}" ]; then
+  (cd "$ROOT/scripts" && npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund "$SMOKE_SDK_TARBALL" > /dev/null)
+else
+  (cd "$ROOT/scripts" && rm -f .npmrc && npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ > /dev/null)
+fi
+mkdir -p "$T/www/release/nisan-tagar/goaldy/releases/download/sample-$VERSION"
+node "$ROOT/scripts/release-files.mjs" --built "$T/build/sample" --out "$T/releases/sample-$VERSION" > /dev/null
+rm "$T/releases/sample-$VERSION/SHA256SUMS"
+cp "$T/releases/sample-$VERSION/"* "$T/www/release/nisan-tagar/goaldy/releases/download/sample-$VERSION/"
 node "$ROOT/scripts/build-catalogue.mjs" --releases "$T/releases" --plugins "$ROOT/plugins" --out "$T/www/catalogue" --origin https://plugins.smoke.test
 SHA_MAIN=$(sha256sum < "$T/build/sample/main.js" | cut -d' ' -f1)
 expect_eq catalogue.lists_the_built_main "$(jget "$(cat "$T/www/catalogue/plugins.json")" 'd.plugins.find((p) => p.id === "sample")?.versions[0].sha256Main')" "$SHA_MAIN"

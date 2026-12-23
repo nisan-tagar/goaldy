@@ -37,7 +37,9 @@ The Plugin check fails closed: a plugin it was asked about and could not check, 
 a submodule under `plugins/`, or a report it cannot read is an error and a red check, never "No
 plugin changed". It reads every file in the plugin folder (any kind it cannot read is refused),
 refuses an import from outside the folder or of an undeclared package, and lists what the built
-`main.js` bundles, with the lines where a code rule matches, for a human look.
+`main.js` bundles, with the lines where a code rule matches, for a human look. It holds the page's
+files (`README.md`, `CHANGELOG.md` with this version's section, `doc-assets/*.png`) to the SDK's
+limits, and checks that the build lists each one with its SHA-256. It does not read what they say.
 
 It cannot see computed property access, indirect eval, or anything obfuscated, and it does not
 judge a dependency. A reviewer reads the source and the dependency list: the check prompts the
@@ -139,6 +141,12 @@ Plugin check comment; read the code for the rest.
 
 - [ ] The name, description and labels say what the plugin is and does, and name the provider
       truthfully. The author is the person or handle that answers for it.
+- [ ] Read `README.md`, every `README.<ll>.md`, `CHANGELOG.md`, the setup steps, the field help,
+      the messages and every picture in `doc-assets/` like code: households read them as Goaldy's
+      own words. They say what the plugin does and leaves out, truthfully. Nothing asks for a
+      sign-in value anywhere but the connection form, and no link or picture leads somewhere that
+      would.
+- [ ] `CHANGELOG.md`'s section for this version says what changes for the household.
 
 ### 11. An update
 
@@ -154,8 +162,9 @@ evidence for every item. The owner merges.
 ## After the merge
 
 `plugin-publish.yml` builds the merged source again, in a job that runs no plugin code and no
-plugin test, releases `<id>-<version>` with `main.js` and `manifest.json`, downloads both back to
-check their SHA-256, and rebuilds the catalogue; `pages.yml` refuses to publish a catalogue in
+plugin test, releases `<id>-<version>` with `main.js`, `manifest.json` and the page's files,
+downloads each back to check its SHA-256, and rebuilds the catalogue, which copies the page's files
+to the Pages site; `pages.yml` refuses to publish a catalogue in
 which a released version's files changed.
 
 Then compare, by hand, the release's notes (and the run's summary) with the **Build** line of the

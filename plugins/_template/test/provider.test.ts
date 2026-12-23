@@ -36,4 +36,10 @@ test('sync writes nothing dated before History from', async () => {
   const ctx = testContext({ settings, permissions, accounts: [{ ...linked, historyFrom: '2999-01-01' }] })
   await provider.sync(ctx)
   assert.equal(ctx.goaldy.calls.length, 0)
+  assert.deepEqual(ctx.warned, [{ key: 'no_balance', values: { account: 'A1' }, account: 'A1' }])
+})
+
+test('every message the code warns with has its English text', () => {
+  const en = JSON.parse(readFileSync(new URL('../locales/en.json', import.meta.url), 'utf8'))
+  assert.equal(typeof en.messages.no_balance, 'string')
 })

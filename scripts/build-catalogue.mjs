@@ -6,13 +6,22 @@
  *   node scripts/build-catalogue.mjs --releases <dir> --plugins plugins --out site \
  *     [--meta <releases.json>] [--previous <plugins.json>] [--origin <url>]
  *
- * --releases holds one folder per release tag, `<id>-<version>/` with its `main.js` and
- * `manifest.json` as downloaded. --plugins is the plugin sources: only a folder named as a plugin
+ * --releases holds one folder per release tag, `<id>-<version>/` with its `main.js`,
+ * `manifest.json` and the plugin's files as downloaded (release assets are flat:
+ * `doc-assets/setup.png` is the asset `doc-assets-setup.png`). --plugins is the plugin sources: only a folder named as a plugin
  * id is a plugin (`_template` is not), and its icon is taken from there. --meta is the releases
  * API's list (`tag_name`, `published_at`, `body`). --previous is the catalogue published now: a
  * version it lists whose files differ from the release's is a tampered release, and nothing is
  * written. The document is exactly what Goaldy's catalogue schema accepts
  * (docs/plugins/authoring.md, "How a plugin reaches a household").
+ *
+ * A version's files (README.md, CHANGELOG.md, doc-assets/*.png: lib/plugin-files.mjs) are the ones
+ * its built manifest lists in `files`, path to SHA-256. The catalogue lists no hash of its own:
+ * `sha256Manifest` covers them. Each is checked against the manifest (a file missing, different,
+ * over its limit or not listed stops the publish) and written to the Pages site at the address
+ * Goaldy derives, `<out>/plugins/files/<id>/<version>/<path>`, for every release found, listed
+ * or not, since a household may be on an older one. A version's release notes are listed only when
+ * it ships no CHANGELOG.md: Goaldy shows the changelog instead.
  *
  * Only a plain folder is a plugin, by lstat: a symbolic link under plugins/ is never followed or
  * listed, and an icon must be a plain file. The size checked is that of the exact bytes written
@@ -25,14 +34,15 @@
  * found stops the deploy. An empty catalogue replaces a non-empty one only when no plugin folder
  * is left (and so every listed one is gone): that is intent, whichever later run deploys it.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import {
   CATALOGUE_MAX_BYTES, MAIN_MAX_BYTES, MANIFEST_MAX_BYTES, PLUGIN_ID_PATTERN, PLUGINS_MAX, VERSION_PATTERN, VERSIONS_MAX,
   byVersionDesc, iconProblem, manifestProblem, pluginAssetUrls, sha256,
 } from './lib/plugin-rules.mjs'
+import { isPluginFilePath, manifestFilesProblem, maxBytesOf, pathOfReleaseAsset, pluginFileProblem, releaseAssetName } from './lib/plugin-files.mjs'
 
 export const DEFAULT_ORIGIN = 'https://nisan-tagar.github.io/goaldy'
 const SOURCE_BASE = 'https://github.com/nisan-tagar/goaldy/tree/main/plugins/'
@@ -80,6 +90,7 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
   const seenTags = new Set()
   const warnings = []
   const icons = new Map()
+  const files = new Map()
   const plugins = []
 
   for (const id of pluginIds(pluginsDir)) {
@@ -93,8 +104,10 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
       const manifestBytes = readBounded(join(dir, 'manifest.json'), MANIFEST_MAX_BYTES, `${tag}/manifest.json`)
       let manifest
       try { manifest = JSON.parse(manifestBytes.toString('utf8')) } catch { throw new CatalogueError(`${tag}/manifest.json is not JSON`) }
-      const problem = manifestProblem(manifest, id, version)
+      const problem = manifestProblem(manifest, id, version) ?? manifestFilesProblem(manifest.files)
       if (problem) throw new CatalogueError(`${tag}/manifest.json ${problem}`)
+      const listedFiles = manifest.files ?? {}
+      for (const [path, bytes] of releaseFiles(dir, tag, listedFiles)) files.set(`${id}/${version}/${path}`, bytes)
       // The addresses are the derived ones, given so a reader sees where the files are; Goaldy
       // refuses any other and derives them itself.
       const urls = pluginAssetUrls(id, version)
@@ -105,7 +118,7 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
       }
       const m = metaByTag.get(tag)
       if (typeof m?.published_at === 'string') entry.publishedAt = m.published_at
-      if (typeof m?.body === 'string' && m.body.trim() !== '') entry.notes = m.body.trim().slice(0, NOTES_MAX)
+      if (typeof m?.body === 'string' && m.body.trim() !== '' && !Object.hasOwn(listedFiles, 'CHANGELOG.md')) entry.notes = m.body.trim().slice(0, NOTES_MAX)
       versions.push(entry)
     }
     if (versions.length === 0) continue
@@ -144,13 +157,50 @@ export function buildCatalogue({ releasesDir, pluginsDir, meta = [], previous = 
   const bytes = Buffer.byteLength(text)
   if (bytes > budget) throw new CatalogueError(`plugins.json would be ${bytes} bytes, over the budget of ${budget} (Goaldy reads at most ${CATALOGUE_MAX_BYTES}): list fewer versions a plugin; nothing is published`)
   if (bytes > CATALOGUE_WARN_BYTES) warnings.push(`plugins.json is ${bytes} bytes, past half of the ${CATALOGUE_MAX_BYTES} Goaldy reads`)
-  return { catalogue, icons, warnings, text, bytes, dropped }
+  return { catalogue, icons, files, warnings, text, bytes, dropped }
 }
 
-/** Writes `<out>/plugins.json`, exactly the bytes measured, and `<out>/plugins/icons/<id>.png`. */
-export function writeCatalogue(out, { text, icons }) {
+/**
+ * A release's plugin files, by path, each the one its manifest lists: present as a plain file,
+ * within its limit, with the listed SHA-256. A plugin file in the release that is not listed is
+ * refused too: what is published is exactly what the manifest pins.
+ */
+function releaseFiles(dir, tag, listed) {
+  const out = []
+  for (const [path, hash] of Object.entries(listed).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const name = releaseAssetName(path)
+    const bytes = readBounded(join(dir, name), maxBytesOf(path), `${tag}/${name}`)
+    if (sha256(bytes) !== hash) throw new CatalogueError(`${tag}/${path} is not the file its manifest lists: its SHA-256 differs. Nothing is published.`)
+    const problem = pluginFileProblem(path, bytes)
+    if (problem !== null) throw new CatalogueError(`${tag}: ${problem}. Nothing is published.`)
+    out.push([path, bytes])
+  }
+  for (const name of readdirSync(dir).sort()) {
+    if (name === 'main.js' || name === 'manifest.json') continue
+    const path = pathOfReleaseAsset(name)
+    if (!Object.hasOwn(listed, path)) throw new CatalogueError(`${tag}/${name.slice(0, 120)} is in the release and not in its manifest's files: nothing is published`)
+  }
+  return out
+}
+
+/**
+ * Writes `<out>/plugins.json`, exactly the bytes measured, `<out>/plugins/icons/<id>.png` and each
+ * version's files at `<out>/plugins/files/<id>/<version>/<path>`, in place of any written before.
+ */
+export function writeCatalogue(out, { text, icons, files = new Map() }) {
   mkdirSync(join(out, 'plugins', 'icons'), { recursive: true })
   for (const [id, bytes] of icons) writeFileSync(join(out, 'plugins', 'icons', `${id}.png`), bytes)
+  const filesDir = join(out, 'plugins', 'files')
+  rmSync(filesDir, { recursive: true, force: true })
+  for (const [rel, bytes] of files) {
+    const [id, version, ...rest] = rel.split('/')
+    const path = rest.join('/')
+    // Each part was checked when it was read; checked again where it is written.
+    if (!PLUGIN_ID_PATTERN.test(id) || !VERSION_PATTERN.test(version) || !isPluginFilePath(path)) throw new CatalogueError(`${rel.slice(0, 200)} is not a plugin file's address`)
+    const target = join(filesDir, id, version, path)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, bytes)
+  }
   writeFileSync(join(out, 'plugins.json'), text)
 }
 
@@ -175,7 +225,7 @@ function main() {
     for (const w of built.warnings) process.stderr.write(`warning: ${w}\n`)
     writeCatalogue(values.out, built)
     const n = built.catalogue.plugins.reduce((s, p) => s + p.versions.length, 0)
-    process.stdout.write(`plugins.json: ${built.catalogue.plugins.length} plugins, ${n} versions, ${built.bytes} bytes of ${CATALOGUE_BUDGET_BYTES}\n`)
+    process.stdout.write(`plugins.json: ${built.catalogue.plugins.length} plugins, ${n} versions, ${built.bytes} bytes of ${CATALOGUE_BUDGET_BYTES}; ${built.files.size} plugin files\n`)
   } catch (e) {
     if (!(e instanceof CatalogueError)) throw e
     process.stderr.write(`build-catalogue: ${e.message}\n`)
