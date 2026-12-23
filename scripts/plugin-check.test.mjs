@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { deflateSync } from 'node:zlib'
 import { CODE_RULES, checkPlugin, checkPluginSafely, scanBundle, summary } from './plugin-check.mjs'
+import { sha256 } from './lib/plugin-rules.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
-const PIN = '13.0.0'
+const PIN = '13.1.0'
 
 function lockFor(pkgs = {}) {
   const packages = { '': { name: 'goaldy-plugin-sample', devDependencies: { '@goaldy/sdk': PIN } } }
@@ -36,6 +38,24 @@ const errors = (r) => r.findings.filter((f) => f.level === 'error')
 const has = (r, check, level = 'error') => r.findings.some((f) => f.check === check && f.level === level)
 const json = (dir, file, fn) => { const p = join(dir, file); const v = JSON.parse(readFileSync(p, 'utf8')); fn(v); writeFileSync(p, JSON.stringify(v, null, 2)) }
 const addSource = (dir, line) => writeFileSync(join(dir, 'src', 'extra.ts'), `${line}\n`)
+/** A real PNG of 8 x 8 (the SDK checks the IHDR chunk and its CRC), padded with a text chunk to `size` bytes. */
+function pngOf(size = 0) {
+  const crc = (buf) => { let c = ~0; for (const x of buf) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1 } return ~c >>> 0 }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td))
+    return Buffer.concat([len, td, c])
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(8, 0); ihdr.writeUInt32BE(8, 4); ihdr[8] = 8; ihdr[9] = 6
+  const head = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.alloc(8 * 33)))])
+  const end = chunk('IEND', Buffer.alloc(0))
+  const pad = size - head.length - end.length - 12
+  return Buffer.concat([head, ...(pad >= 0 ? [chunk('tEXt', Buffer.alloc(pad))] : []), end])
+}
+const versionOf = (dir) => JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')).version
+const changelog = (dir, text) => writeFileSync(join(dir, 'CHANGELOG.md'), text)
+const asset = (dir, name, bytes = pngOf()) => { mkdirSync(join(dir, 'doc-assets'), { recursive: true }); writeFileSync(join(dir, 'doc-assets', name), bytes) }
+const findings = (r, check) => r.findings.filter((f) => f.check === check && f.level === 'error')
 
 test('the sample, pinned and locked, has no error', () => {
   const r = checkPlugin({ dir: sample() })
@@ -142,7 +162,8 @@ test('a changed plugin must raise its version; what it asks beyond the base is l
   assert.equal(same.status, 'changed')
   assert.ok(has(same, 'version'))
   const more = checkPlugin({ dir: sample((d) => {
-    json(d, 'manifest.json', (m) => { m.version = '1.1.0'; m.permissions.push('transactions:write'); m.settings.push({ id: 'password', type: 'secret', required: true }) })
+    changelog(d, '## 99.0.0\n- More.\n')
+    json(d, 'manifest.json', (m) => { m.version = '99.0.0'; m.permissions.push('transactions:write'); m.settings.push({ id: 'password', type: 'secret', required: true }) })
     json(d, 'destinations.json', (v) => { v.network = ['api.bank.test'] })
   }), base })
   assert.ok(!has(more, 'version'))
@@ -284,4 +305,109 @@ test('the built main.js: its inputs and packages are listed, an input outside th
   const r = checkPlugin({ dir, built })
   assert.ok(errors(r).some((f) => f.check === 'bundle-input'))
   assert.ok(r.bundle.hits.length > 0)
+})
+
+// ── The plugin's files (SDK 13.1): README, CHANGELOG, doc-assets ──
+
+
+test('CHANGELOG.md is required, with a ## section for the manifest\'s version', () => {
+  const none = checkPlugin({ dir: sample((d) => rmSync(join(d, 'CHANGELOG.md'))) })
+  assert.deepEqual(findings(none, 'changelog-missing').map((f) => f.message), ['CHANGELOG.md is missing'])
+  const dated = checkPlugin({ dir: sample((d) => changelog(d, `# Changelog\n\n## [${versionOf(d)}] - 2026-12-01\n\n- First.\n`)) })
+  assert.deepEqual(errors(dated), [])
+  const old = checkPlugin({ dir: sample((d) => changelog(d, '## 0.0.9\n- old\n')) })
+  assert.ok(findings(old, 'changelog-version').some((f) => /^CHANGELOG\.md has no ## \S+ section/.test(f.message)))
+  const fenced = checkPlugin({ dir: sample((d) => changelog(d, `\`\`\`\n## ${versionOf(d)}\n\`\`\`\n`)) })
+  assert.ok(has(fenced, 'changelog-version'), 'a heading inside a code block is code')
+})
+
+test('README.md is required', () => {
+  const r = checkPlugin({ dir: sample((d) => rmSync(join(d, 'README.md'))) })
+  assert.ok(errors(r).some((f) => f.message === 'README.md is missing'))
+})
+
+test('each file is held to the SDK\'s limit; the report lists every file and its bytes', () => {
+  assert.deepEqual(errors(checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'README.md'), 'x'.repeat(64 * 1024))) })), [])
+  const big = checkPlugin({ dir: sample((d) => writeFileSync(join(d, 'README.md'), 'x'.repeat(64 * 1024 + 1))) })
+  assert.deepEqual(findings(big, 'file-limit').map((f) => [f.file, f.message]), [['README.md', 'README.md is over 64 kB']])
+  const image = checkPlugin({ dir: sample((d) => asset(d, 'big.png', pngOf(200 * 1024 + 1))) })
+  assert.ok(findings(image, 'file-limit').some((f) => f.message === 'doc-assets/big.png is over 200 kB'))
+  const fake = checkPlugin({ dir: sample((d) => asset(d, 'fake.png', Buffer.from('<svg/>'))) })
+  assert.ok(findings(fake, 'file-limit').some((f) => f.message === 'doc-assets/fake.png is not a PNG'))
+  const ok = checkPlugin({ dir: sample((d) => { asset(d, 'setup.png', pngOf(200)); writeFileSync(join(d, 'README.he.md'), '# דוגמה\n') }) })
+  assert.deepEqual(errors(ok), [], 'a PNG in doc-assets is not taken for a stray binary file')
+  assert.deepEqual(ok.files.map((f) => f.path), ['CHANGELOG.md', 'README.he.md', 'README.md', 'destinations.json', 'doc-assets/setup.png'])
+  assert.equal(ok.files.find((f) => f.path === 'doc-assets/setup.png').bytes, 200)
+})
+
+test('at most 8 pictures, and doc-assets holds only <name>.png', () => {
+  const nine = checkPlugin({ dir: sample((d) => { for (let i = 0; i < 9; i++) asset(d, `i${i}.png`) }) })
+  assert.ok(findings(nine, 'images-max').some((f) => /9 images under doc-assets\/: at most 8/.test(f.message)), JSON.stringify(nine.findings))
+  assert.deepEqual(errors(checkPlugin({ dir: sample((d) => { for (let i = 0; i < 8; i++) asset(d, `i${i}.png`) }) })), [])
+  const svg = checkPlugin({ dir: sample((d) => asset(d, 'a.svg', Buffer.from('<svg/>'))) })
+  assert.ok(findings(svg, 'doc-assets').some((f) => f.file === 'doc-assets/a.svg'))
+  const upper = checkPlugin({ dir: sample((d) => asset(d, 'Setup.png')) })
+  assert.ok(has(upper, 'doc-assets'))
+  const old = checkPlugin({ dir: sample((d) => { mkdirSync(join(d, 'docs')); writeFileSync(join(d, 'docs', 'a.png'), pngOf()) }) })
+  assert.ok(findings(old, 'doc-assets').some((f) => /rename the docs folder to doc-assets/.test(f.message)))
+  const notes = checkPlugin({ dir: sample((d) => { mkdirSync(join(d, 'docs')); writeFileSync(join(d, 'docs', 'notes.md'), '# Notes\n') }) })
+  assert.ok(!has(notes, 'doc-assets'), 'a docs folder with no picture is the author\'s own')
+})
+
+test('a README for English other than README.md, a regional locale, and a name off by case are refused', () => {
+  for (const name of ['README.en.md', 'README.pt-BR.md', 'Readme.md', 'changelog.md']) {
+    const r = checkPlugin({ dir: sample((d) => writeFileSync(join(d, name), '# x\n')) })
+    assert.ok(findings(r, 'plugin-file').some((f) => f.file === name), name)
+  }
+})
+
+test('at most 16 files a version', () => {
+  // The sample's three, and fourteen READMEs: seventeen.
+  const r = checkPlugin({ dir: sample((d) => { for (const ll of ['he', 'fr', 'de', 'es', 'it', 'pt', 'ru', 'ar', 'ja', 'ko', 'zh', 'nl', 'pl', 'sv']) writeFileSync(join(d, `README.${ll}.md`), '# x\n') }) })
+  assert.ok(findings(r, 'files-max').some((f) => /16 files a version/.test(f.message)), JSON.stringify(r.findings))
+})
+
+test('the build lists each packed file with its SHA-256, and packs the very bytes', () => {
+  const dir = sample((d) => asset(d, 'setup.png'))
+  const out = (name, edit = () => {}) => {
+    const b = join(dirname(dir), name)
+    const files = {}
+    for (const p of ['CHANGELOG.md', 'README.md', 'destinations.json', 'doc-assets/setup.png']) {
+      mkdirSync(dirname(join(b, p)), { recursive: true })
+      const bytes = readFileSync(join(dir, p))
+      writeFileSync(join(b, p), bytes)
+      files[p] = sha256(bytes)
+    }
+    const m = { ...JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')), minAppVersion: PIN, files }
+    edit(m, b)
+    writeFileSync(join(b, 'main.js'), '// built')
+    writeFileSync(join(b, 'manifest.json'), JSON.stringify(m))
+    return b
+  }
+  assert.deepEqual(errors(checkPlugin({ dir, built: out('good') })), [])
+  const none = checkPlugin({ dir, built: out('none', (m) => { delete m.files }) })
+  assert.ok(findings(none, 'build-files').some((f) => /lists no files/.test(f.message)))
+  const missing = checkPlugin({ dir, built: out('missing', (m) => { delete m.files['README.md'] }) })
+  assert.ok(findings(missing, 'build-files').some((f) => /README\.md/.test(f.message)))
+  const changed = checkPlugin({ dir, built: out('changed', (_m, b) => writeFileSync(join(b, 'README.md'), '# other\n')) })
+  assert.ok(findings(changed, 'build-files').some((f) => /README\.md/.test(f.message)))
+})
+
+test('the built minAppVersion is a version not above the pinned SDK: equal or below passes', () => {
+  const dir = sample()
+  const build = (name, minAppVersion) => {
+    const b = join(dirname(dir), name)
+    mkdirSync(b)
+    const files = {}
+    for (const p of ['CHANGELOG.md', 'README.md', 'destinations.json']) { const bytes = readFileSync(join(dir, p)); writeFileSync(join(b, p), bytes); files[p] = sha256(bytes) }
+    writeFileSync(join(b, 'main.js'), '// built')
+    writeFileSync(join(b, 'manifest.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')), minAppVersion, files }))
+    return b
+  }
+  const min = (name, v) => checkPlugin({ dir, built: build(name, v) }).findings.filter((f) => f.check === 'build' && f.level === 'error').map((f) => f.message)
+  assert.deepEqual(min('equal', PIN), [])
+  assert.deepEqual(min('below', '13.0.0'), [], 'a later SDK with no contract change builds an older minAppVersion')
+  assert.deepEqual(min('above', '13.2.0'), [`the built minAppVersion 13.2.0 is above the pinned SDK ${PIN}`])
+  assert.deepEqual(min('pre', '13.1.0-beta.1'), [], 'a pre-release is below its release')
+  for (const [name, v] of [['bad', '13.1'], ['none', undefined], ['num', 13]]) assert.match(min(name, v)[0] ?? '', /is not a version/, String(v))
 })

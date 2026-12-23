@@ -84,20 +84,26 @@ lines ("N vulnerabilities") come from the SDK's own bundler and are expected.
   `"options": [{ "value": "eu" }]`. No labels here.
 - `sync.refreshes`: what a sync brings (`valuations`, `transactions`, `trades`, `positions`);
   `sync.minInterval`: the tightest schedule in minutes (360 or more is kind to the provider).
-- Do not add `minAppVersion` or any other key: the build refuses keys it does not know and writes
-  `minAppVersion` itself.
+- `keywords`: up to 8 lower-case words a household might search for (`["bank", "savings"]`).
+- Do not add `minAppVersion`, `files` or any other key: the build refuses keys it does not know and
+  writes `minAppVersion` and `files` itself.
 
 `locales/en.json`: `description` (one line: "Balances and transactions from My Bank.") and
 `settings.<id>.label` for every setting (and `settings.<id>.options.<value>` for a select).
-Delete the label of every setting you removed (the template's `token`): the build fails on a
-label that names no setting. With no settings, the file holds `description` alone.
+Delete the label and help of every setting you removed (the template's `token`): the build fails
+on a label that names no setting. `setup.steps` are the steps above the connection form;
+`messages` hold the texts of the keys the code passes to `ctx.warn` or `PluginError`. Make the
+template's examples true for this plugin, or remove them. With no settings, steps or messages,
+the file holds `description` alone.
 
 `destinations.json`: every host from step 1 in `network`; for a browser plugin every site it
 opens in `browser`. Replace the template's `api.example.com` (the check refuses it); a plugin
 that calls nothing leaves both lists empty.
 
-`README.md`: replace the template's with three or four lines: the provider, what the plugin
-brings, what the household types in. The check refuses the template's text.
+`README.md`: the plugin's page in Goaldy. Replace every line of the template's skeleton: what it
+syncs, how to set it up, what it leaves out, true of this plugin. The check refuses the template's
+text. `CHANGELOG.md`: a `## <version>` section for the manifest's version (the check requires it).
+The rules for both, and for pictures in `doc-assets/`: docs/plugins/authoring.md, "The plugin's page".
 
 Replace `icon.png` with an icon the person has the right to use, or keep the template's: a PNG
 of at most 256 px a side and 64 kB.

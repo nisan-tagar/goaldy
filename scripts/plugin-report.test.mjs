@@ -128,3 +128,8 @@ test('the build line carries the folder hash and the bundle is listed for a huma
   assert.match(md, /needs a human look/i)
   assert.match(md, /cannot see/)
 })
+
+test('the plugin\'s files are listed with their bytes, for the reviewer to read like code', () => {
+  const md = render(report([plugin({ files: [{ path: 'CHANGELOG.md', bytes: 129, sha256: 'e'.repeat(64) }, { path: 'doc-assets/setup.png', bytes: 2048 }] })]))
+  assert.match(md, /\*\*Plugin files\*\* \(read them like code\): `CHANGELOG\.md` 129 bytes, `doc-assets\/setup\.png` 2048 bytes\./)
+})
