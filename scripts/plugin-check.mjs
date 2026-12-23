@@ -243,7 +243,8 @@ export function checkPlugin({ dir, base = null, built = null, rebuilt = null }) 
   // ── What the template leaves behind ──
   if (!template) {
     const readme = existsSync(join(dir, 'README.md')) ? readFileSync(join(dir, 'README.md'), 'utf8') : ''
-    if (readme.startsWith('# Plugin template')) add('error', 'template', 'README.md is the template\'s: say what this plugin is', 'README.md')
+    // The template's README is a skeleton of a plugin's page that says so in its first paragraph.
+    if (readme.startsWith('# Plugin template') || readme.includes('Plugin template: replace')) add('error', 'template', 'README.md is the template\'s: say what this plugin is', 'README.md')
   }
 
   // ── The plugin's files: its page in Goaldy ──

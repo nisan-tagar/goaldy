@@ -22,8 +22,10 @@ Then, in `plugins/my-bank/`:
 
 | File | What to do |
 |---|---|
-| `manifest.json` | `id` (the folder's name), `name`, `version`, `author`, permissions, settings |
-| `locales/en.json` | the description and every setting's label; add `he.json` and others if you can |
+| `manifest.json` | `id` (the folder's name), `name`, `version`, `author`, `keywords`, permissions, settings |
+| `locales/en.json` | the description, the setup steps, every setting's label and help, the messages; add `he.json` and others if you can |
+| `README.md` | the plugin's page in Goaldy: what it syncs, how to set it up, what it leaves out ([below](#the-plugins-page)) |
+| `CHANGELOG.md` | one `## <version>` section per release, this one's included |
 | `destinations.json` | every host the code calls, and every site its browser opens |
 | `src/api.ts` | the provider's own API, and nothing else |
 | `src/provider.ts` | `check`, `discover`, `sync` |
@@ -39,6 +41,7 @@ Then, in `plugins/my-bank/`:
   "name": "My Bank",
   "version": "1.0.0",
   "author": "Your name or handle",
+  "keywords": ["bank", "savings"],
   "icon": "icon.png",
   "provides": ["sync"],
   "permissions": ["valuations:write", "transactions:write"],
@@ -66,11 +69,14 @@ Then, in `plugins/my-bank/`:
   (with `options`), `toggle`, `date`. A sign-in value is always `secret`: Goaldy keeps it only
   encrypted and redacts it from everything the plugin reports. The labels live in
   `locales/<lang>.json`, never in the manifest.
+- **`keywords`**: up to 8 words the plugin search matches besides the name and description. Lower
+  case, 24 characters each.
 - **`requires`**: `["browser"]` only if the provider has no API and you drive its web pages (below).
 - **`sync.minInterval`**: the tightest schedule, in minutes. **`maxJobMinutes`**: more than the
   default 15 minutes a job, up to 60; say why in the pull request.
-- **`version`**: raise it in every pull request that changes the folder. Leave out
-  `minAppVersion`: the build writes the SDK's version there.
+- **`version`**: raise it in every pull request that changes the folder, and add its section to
+  `CHANGELOG.md`. Leave out `minAppVersion` and `files`: the build writes both. A plugin built
+  with `@goaldy/sdk` 13.1.0 needs Goaldy 13.1.0 or later.
 
 ## destinations.json
 
@@ -94,6 +100,11 @@ or Goaldy.
 - Throw `new PluginError(kind, message)` to fail with a kind: `sign-in` pauses the schedule until
   the household fixes it; `rate-limit` and `provider-down` retry later. Anything else is
   `plugin-error`.
+- **Warnings and errors by key.** `ctx.warn('no_balance', { account: 'A1' }, { account: 'A1' })`
+  adds a warning; `new PluginError('sign-in', 'token_expired')` fails with one. The key names a text
+  in `locales/<lang>.json` under `messages`, such as `"no_balance": "No balance for {account}."`.
+  Goaldy shows it in the household's language, else in English, else the key itself. So a plain
+  sentence still works.
 - **Write only to `ctx.accounts`**, the accounts the household connected, and **nothing dated
   before each one's `historyFrom`**. Goaldy refuses both anyway; a plugin should not try.
 - **Every write is safe to repeat.** A value point is keyed on its account and date, a cash row on
@@ -119,6 +130,7 @@ or Goaldy.
 | `accounts` | The connected accounts: `{ externalId, accountId, sync, historyFrom }` |
 | `goaldy` | The client: a sync's only way to write to Goaldy |
 | `progress(message, counts?)` | Tells the household what the job is doing |
+| `warn(key, values?, { account? })` | A warning, by a key from `messages` (above) |
 | `signal` | Aborts at the job's deadline: pass it to every `fetch` |
 | `tmpDir` | A folder for this job only, removed when it ends: the only place to write a file |
 | `browser` | The browser, only when the manifest requires it |
@@ -218,6 +230,50 @@ The browser reaches public addresses only, and no local file. A file the page do
 through the protocol (`Fetch.getResponseBody`), never from disk. In tests, `testContext({ browser:
 fakeBrowser({...}) })` stands in for it.
 
+## The plugin's page
+
+Goaldy gives every plugin a page, before and after it is installed. The page comes from files in
+the plugin's folder. The build packs them beside `main.js` and writes each one's SHA-256 into the
+built `manifest.json`, under `files`. When the plugin is published, they go to this repository's
+Pages site. Goaldy fetches them from there and checks each one against its SHA-256.
+
+| In the folder | In Goaldy | Limit |
+|---|---|---|
+| `README.md` | The plugin's page: what it syncs, how to set it up, what it leaves out. Required | 64 kB |
+| `README.<ll>.md` | The page in another language, such as `README.he.md`. Two lower-case letters. Never `README.en.md`: English is `README.md` | 64 kB each |
+| `CHANGELOG.md` | The Changelog tab, and "What changed" when an update is offered. Required | 64 kB |
+| `destinations.json` | The hosts the plugin calls and the sites it opens, shown with its permissions | 64 kB |
+| `doc-assets/<name>.png` | A picture a README shows. `<name>`: lower-case letters, digits and dashes | 8 pictures, 200 kB each |
+| `setup.steps` in `locales/<lang>.json` | The steps above the connection form | 8 steps, 200 characters each |
+| `settings.<id>.help` in `locales/<lang>.json` | One line under a field | 200 characters |
+| `messages.<key>` in `locales/<lang>.json` | A warning or an error in the household's language | 100 keys, 200 characters each |
+| `keywords` in `manifest.json` | Words the plugin search matches | 8 words, 24 characters each |
+
+A version ships at most 16 of these files. A household whose language has no README sees
+`README.md`. Markdown files are UTF-8 plain text. A picture must be a real PNG. Every rule is the
+SDK's own: see its README, "Plugin files".
+
+What Goaldy shows of the Markdown:
+
+- Headings, paragraphs, lists, tables, code, quotes, bold, italic and links. Goaldy picks the sizes:
+  `#` and `##` look the same.
+- Raw HTML is shown as text. It never runs and is never drawn.
+- A link must be `https:`. A relative link, such as `src/api.ts`, points into the plugin's folder in
+  this repository. Any other link is shown as its text.
+- A picture is shown only from the plugin's own `doc-assets/`: `![The token page](doc-assets/token.png)`.
+  A picture from elsewhere becomes a link; anything else shows its alt text.
+
+The changelog:
+
+- Each release is a `## <version>` heading: `## 1.2.0`, `## v1.2.0`, `## [1.2.0] - 2026-12-12` or
+  `## 1.3.0-beta.1`. The text under it, up to the next `##`, is that release's.
+- A `##` heading with no version, such as `## Unreleased`, starts no section. A second section for
+  the same version is ignored. A heading inside a code block is code.
+- The check refuses a `CHANGELOG.md` with no section for the manifest's `version`. Write it in the
+  same pull request that raises the version.
+- An update shows each section newer than the installed version, up to the new one. Say what
+  changes for the household, and say every new permission or destination.
+
 ## Tests
 
 `npm test` runs `test/*.test.ts` with Node's own test runner (Node 22.18 or newer runs TypeScript
@@ -255,16 +311,19 @@ A plugin from a folder is trusted by the household that installs it: no review s
 
 ## Publish
 
-1. Open a pull request that changes only `plugins/<id>/`, with `version` raised. Say what the
-   plugin does, which provider and why each permission and destination.
+1. Open a pull request that changes only `plugins/<id>/`, with `version` raised and its section
+   in `CHANGELOG.md`. Say what the plugin does, which provider and why each permission and
+   destination.
 2. **Plugin check** runs: a scan of every file in the folder for the plain forms of what a plugin
-   never does, imports from outside the folder, pins, lockfile and install scripts, a build
-   reproduced twice with what it bundles, the tests. A comment lists what this version asks beyond
+   never does, imports from outside the folder, pins, lockfile and install scripts, the plugin's
+   page files against their limits, a build reproduced twice with what it bundles and the files
+   it lists, the tests. A comment lists what this version asks beyond
    the last one. The scan cannot see computed property access, indirect eval or anything
    obfuscated: the reviewer reads the source and the dependency list.
 3. The owner reviews it against [review.md](review.md) and merges, or asks for changes.
-4. **Plugin publish** builds the merged source, releases `<id>-<version>` with `main.js` and
-   `manifest.json`, and rebuilds the catalogue. Nobody uploads a file or types a checksum.
+4. **Plugin publish** builds the merged source, releases `<id>-<version>` with `main.js`,
+   `manifest.json` and the page's files, and rebuilds the catalogue. Nobody uploads a file or
+   types a checksum.
 
 ## How a plugin reaches a household
 
@@ -273,7 +332,9 @@ Goaldy fetches `plugins.json` from this repository's Pages site
 and the SHA-256 of both files; the files themselves are always at
 `https://github.com/nisan-tagar/goaldy/releases/download/<id>-<version>/`, an address Goaldy
 derives and never reads from the catalogue. The host checks both hashes before anything is
-installed. Goaldy keeps the first hashes it sees for a version for good, and, once the owner
+installed. The page's files are on the Pages site, at
+`https://nisan-tagar.github.io/goaldy/plugins/files/<id>/<version>/<path>`; the manifest's
+`files` holds their SHA-256s, so the manifest's hash covers them too. Goaldy keeps the first hashes it sees for a version for good, and, once the owner
 enables immutable releases here, a release's files cannot change either: a version cannot change
 after a household has seen it. The catalogue holds about 1,000 versions in all
 ([review.md](review.md#how-big-the-catalogue-can-be)). An update that asks a new

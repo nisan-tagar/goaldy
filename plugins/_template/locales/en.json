@@ -1,6 +1,10 @@
 {
   "description": "Balances from My Provider.",
+  "setup": { "steps": ["In My Provider, create an API token that can only read, then paste it below."] },
   "settings": {
-    "token": { "label": "API token" }
+    "token": { "label": "API token", "help": "My Provider shows it once, when you create it." }
+  },
+  "messages": {
+    "no_balance": "No balance for {account} since its History from."
   }
 }

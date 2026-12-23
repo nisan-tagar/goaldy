@@ -3,6 +3,7 @@
   "name": "My Plugin",
   "version": "0.2.0",
   "author": "Your name or handle",
+  "keywords": ["bank", "balances"],
   "icon": "icon.png",
   "provides": ["sync"],
   "permissions": ["valuations:write"],
