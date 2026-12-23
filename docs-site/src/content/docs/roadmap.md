@@ -1,17 +1,18 @@
 ---
 title: Roadmap
-description: What is being built now, next and later, and what is not planned.
-verified: v13.0.0
+description: What has shipped, what comes next and later, and what is not planned.
+verified: v13.1.0
 ---
 
 What the household gets, in the order it is being built. No dates and no promises: this page changes as the work does.
 
-## Now
+## Shipped
 
-- The plugin layer: the plugin host, `@goaldy/sdk` on npm, the catalogue.
-- The Settings pages for plugins.
-- The first release with plugins.
-- The Interactive Brokers plugin.
+- Plugins, in v13.0.0: the plugin host, `@goaldy/sdk` on npm, the catalogue and the Settings pages for plugins.
+- A page for every plugin, in v13.1.0, with its guide, permissions and changelog.
+- [The Interactive Brokers plugin](/goaldy/docs/plugins/ibkr/), the first official one.
+
+Every release: [Changelog](/goaldy/docs/resources/changelog/).
 
 ## Next
 

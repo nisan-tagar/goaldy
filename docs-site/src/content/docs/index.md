@@ -24,9 +24,9 @@ Open `http://localhost:3000/setup` and enter the token the second command prints
   <li><a href="getting-started/install/"><b>Getting started</b><span>Install, first boot, data in, backups</span></a></li>
   <li><a href="product/"><b>Product</b><span>What each part of Goaldy does and does not do</span></a></li>
   <li><a href="plugins/"><b>Plugins</b><span>Use, write and review plugins</span></a></li>
-  <li><a href="skills/"><b>Claude skills</b><span>Agents that install, report and build</span></a></li>
+  <li><a href="skills/"><b>Claude skills</b><span>Agents that write and review plugins</span></a></li>
   <li><a href="api/"><b>API</b><span>Tokens, the reference, MCP</span></a></li>
-  <li><a href="roadmap/"><b>Roadmap</b><span>Now, next, later</span></a></li>
+  <li><a href="roadmap/"><b>Roadmap</b><span>Shipped, next, later</span></a></li>
 </ul>
 
 <ul class="plain-links">

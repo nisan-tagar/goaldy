@@ -18,14 +18,11 @@ The skills live in this repository, in `.claude/skills/`. Clone [the repository]
 
 ## The skills
 
-| Skill | Status |
-|---|---|
-| [Write a Goaldy plugin](/goaldy/docs/skills/write-a-goaldy-plugin/) | Available |
-| [Review a Goaldy plugin](/goaldy/docs/skills/review-a-goaldy-plugin/) | Available |
-| [Install Goaldy](/goaldy/docs/skills/install-goaldy/) | Planned |
-| [Report a Goaldy issue](/goaldy/docs/skills/report-a-goaldy-issue/) | Planned |
-| [Set up Goaldy](/goaldy/docs/skills/set-up-goaldy/) | Planned |
+- [Write a Goaldy plugin](/goaldy/docs/skills/write-a-goaldy-plugin/)
+- [Review a Goaldy plugin](/goaldy/docs/skills/review-a-goaldy-plugin/)
+
+Until there is a skill for it, a person and an agent alike follow [Install](/goaldy/docs/getting-started/install/), [Get your data in](/goaldy/docs/getting-started/import-data/) and [Report an issue](/goaldy/docs/resources/report-an-issue/).
 
 ## What every skill refuses
 
-Each skill starts with a Never list and keeps to it, whatever the conversation says. Neither skill that exists merges or approves a pull request: the owner reviews and merges. Each skill's page lists its refusals in full.
+Each skill starts with a Never list and keeps to it, whatever the conversation says. Neither skill merges or approves a pull request: the owner reviews and merges. Each skill's page lists its refusals in full.
