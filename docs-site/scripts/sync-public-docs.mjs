@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Copies the public plugin guides from ../docs into the docs site before a build, so each guide
-// has one source: docs/plugins/authoring.md becomes plugins/writing, docs/plugins/review.md
-// becomes plugins/review. The copies are gitignored. Each gets front matter from its first
+// Copies the public plugin guides from ../docs, and each official plugin's README, into the docs
+// site before a build, so each guide has one source: docs/plugins/authoring.md becomes
+// plugins/writing, docs/plugins/review.md becomes plugins/review, plugins/ibkr/README.md becomes
+// plugins/ibkr. The copies are gitignored. Each gets front matter from its first
 // heading; a link to another synced guide or a Getting started page becomes a site link, and a
 // link to any other file in the repository becomes its GitHub URL.
 //
@@ -17,8 +18,19 @@ const TREE = 'https://github.com/nisan-tagar/goaldy/tree/main/';
 const EDIT = 'https://github.com/nisan-tagar/goaldy/edit/main/';
 const BASE = '/goaldy/docs/';
 
-/** Synced guides: repository path, page path under src/content/docs, sidebar order. */
+/**
+ * Synced guides: repository path, page path under src/content/docs, sidebar order, and for a
+ * plugin's README a line that comes before it, saying where else it is shown.
+ */
 export const SYNCED = [
+  {
+    source: 'plugins/ibkr/README.md',
+    page: 'plugins/ibkr.md',
+    order: 2,
+    description: 'The Interactive Brokers plugin: what it syncs, how to set it up, what it leaves out.',
+    intro:
+      "An official plugin, reviewed and released in this repository. This is its own guide, the one Goaldy shows on the plugin's Details tab in Settings › Plugins. It runs in [the plugin host](/goaldy/docs/getting-started/plugin-host/) and needs no browser layer.",
+  },
   { source: 'docs/plugins/authoring.md', page: 'plugins/writing.md', order: 6 },
   { source: 'docs/plugins/review.md', page: 'plugins/review.md', order: 7 },
 ];
@@ -62,7 +74,7 @@ export function rewriteHref(href, fromRepoPath, exists = (p) => statSync(join(RE
 }
 
 /** The page's markdown: front matter from the first heading, the heading removed, links rewritten. */
-export function toPage(markdown, { source, order }, rewrite = (h) => rewriteHref(h, source)) {
+export function toPage(markdown, { source, order, description, intro }, rewrite = (h) => rewriteHref(h, source)) {
   const lines = markdown.split('\n');
   const first = lines.findIndex((l) => /^# /.test(l));
   if (first < 0) throw new Error(`${source}: no first heading to take the title from`);
@@ -72,17 +84,19 @@ export function toPage(markdown, { source, order }, rewrite = (h) => rewriteHref
   const rewritten = body.split('\n').map((line) => {
     if (/^\s*```/.test(line)) inFence = !inFence;
     if (inFence) return line;
-    return line.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (all, text, href) => {
+    // An inline code span is code: a link written inside one, as an example, is left as it is.
+    return line.split(/(`+[^`]*`+)/).map((part) => (part.startsWith('`') ? part : part.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (all, text, href) => {
       const to = rewrite(href);
       if (to === null) return all;
       // A bare file name as link text ("review.md") reads as the page it now is.
       const label = /^[\w-]+\.md$/.test(text) ? (LABELS[to.split('#')[0]] ?? text) : text;
       return `[${label}](${to})`;
-    });
+    }))).join('');
   }).join('\n');
   const front = [
     '---',
     `title: ${JSON.stringify(title)}`,
+    ...(description ? [`description: ${JSON.stringify(description)}`] : []),
     `sidebar: { order: ${order} }`,
     `sources: [public:${source}]`,
     `editUrl: ${EDIT}${source}`,
@@ -90,6 +104,7 @@ export function toPage(markdown, { source, order }, rewrite = (h) => rewriteHref
     '',
     `<!-- Copied from ${source} by scripts/sync-public-docs.mjs. Edit that file, not this one. -->`,
     '',
+    ...(intro ? [intro, '', ''] : []),
   ].join('\n');
   return front + rewritten;
 }

@@ -13,7 +13,7 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'docs-site/**', 'docs/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json', 'scripts/privacy-scan*.mts']
+    paths: ['site/**', 'docs-site/**', 'docs/**', 'plugins/*/README.md', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json', 'scripts/privacy-scan*.mts']
   workflow_dispatch:
   workflow_call:
     secrets:

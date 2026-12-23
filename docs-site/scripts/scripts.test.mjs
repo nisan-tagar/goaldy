@@ -129,7 +129,7 @@ test('the SDK page is the README with its title replaced', () => {
 });
 
 test('release notes keep what is written and drop the generated list, to the next heading', () => {
-  const body = "```bash\ndocker pull x\n```\n\n## Upgrading\n\n- Nothing to do.\n\n## What's Changed\n* Plugins: stage 3 part 1 by @someone in #205\n### Under it\n* more\n## New\n\n- **A page.**\n\n**Full Changelog**: https://example.com\n";
+  const body = "```bash\ndocker pull x\n```\n\n## Upgrading\n\n- Nothing to do.\n\n## What's Changed\n* An example change by @someone in #1234\n### Under it\n* more\n## New\n\n- **A page.**\n\n**Full Changelog**: https://example.com\n";
   const notes = releaseNotes(body);
   assert.equal(notes, "```bash\ndocker pull x\n```\n\n### Upgrading\n\n- Nothing to do.\n\n### New\n\n- **A page.**");
   assert.equal(releaseNotes('* A stray line by @someone in #12\nKept.'), 'Kept.');
@@ -154,7 +154,7 @@ test('the OpenAPI rules rewrite the internal wording, and what is left is refuse
   assert.ok(unused.length > 0 && unused.length < RULES.length);
   assert.equal(doc.paths['/a'].get.description.includes('classifyUnreconciled'), true, 'the input is not changed');
   assert.deepEqual(findForbidden(out), []);
-  for (const text of ['See docs/areas/platform/api.md.', 'From lib/server/fx.ts', 'Fixed in #212.', 'TODO: later', 'Built in stage 3', 'Calls computeIt() first', 'Waits NEXT_HOLD_MS', 'Types in @goaldy/schema']) {
+  for (const text of ['See docs/areas/example/page.md.', 'From lib/server/example.ts', 'Fixed in #1234.', 'TODO: later', 'Built in stage 3', 'Calls computeIt() first', 'Waits NEXT_HOLD_MS', 'Types in @goaldy/schema']) {
     assert.throws(() => publishable({ info: { description: text } }), /internal wording/, text);
   }
   for (const text of ['Without `apiKey` (allowed only with `model`)', '409 when MFA_ENCRYPTION_KEY is unset', 'Goaldy 13.1 (#)', 'A plan item']) {
@@ -168,4 +168,17 @@ test('the SDK document the site is built from has no internal wording once the r
   const { readFileSync } = await import('node:fs');
   const api = JSON.parse(readFileSync(require.resolve('@goaldy/sdk/openapi.json', { paths: [new URL('..', import.meta.url).pathname] }), 'utf8'));
   assert.doesNotThrow(() => publishable(api));
+});
+
+test('a plugin README becomes its page with a description and a line before it', () => {
+  const page = toPage('# Example\n\nSyncs things.\n', { source: 'plugins/example/README.md', order: 2, description: 'An example.', intro: 'An official plugin.' });
+  assert.match(page, /^---\ntitle: "Example"\ndescription: "An example\."\nsidebar: \{ order: 2 \}\nsources: \[public:plugins\/example\/README\.md\]\n/);
+  assert.match(page, /-->\n\nAn official plugin\.\n\nSyncs things\./);
+});
+
+test('a link inside an inline code span is an example, not a link', () => {
+  const md = '# T\n\nShown: `![The token page](doc-assets/token.png)`, see [review.md](review.md).\n';
+  const page = toPage(md, { source: 'docs/plugins/authoring.md', order: 6 });
+  assert.match(page, /`!\[The token page\]\(doc-assets\/token\.png\)`/);
+  assert.match(page, /\[Reviewing a plugin\]\(\/goaldy\/docs\/plugins\/review\/\)/);
 });

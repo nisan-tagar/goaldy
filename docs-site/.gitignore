@@ -1,9 +1,10 @@
 dist/
 .astro/
 node_modules/
-# Copied from ../docs by scripts/sync-public-docs.mjs before every build: the source is docs/.
+# Copied by scripts/sync-public-docs.mjs before every build: the sources are docs/ and plugins/*/README.md.
 src/content/docs/plugins/writing.md
 src/content/docs/plugins/review.md
+src/content/docs/plugins/ibkr.md
 # Written by scripts/generate-pages.mjs before every build: from @goaldy/sdk and the releases.
 src/content/docs/plugins/sdk.md
 src/content/docs/resources/changelog.md

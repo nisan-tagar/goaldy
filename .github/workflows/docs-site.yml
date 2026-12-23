@@ -1,14 +1,14 @@
 name: Docs site
 
 # Builds and checks the docs site (docs-site/) on every pull request that touches it, the public
-# guides it copies (docs/) or the landing page it links to, so a broken build is caught before
+# guides and plugin READMEs it copies (docs/, plugins/*/README.md) or the landing page it links to, so a broken build is caught before
 # merge and never stops pages.yml's deploy. The same checks as the deploy, without the plugin
 # catalogue: the site's internal links, the commands on the Getting started pages against their
 # public sources. The privacy scan of the built output runs in pages.yml only (see below). The
 # built docs are uploaded as a workflow artifact for seven days; nothing is posted or deployed.
 on:
   pull_request:
-    paths: ['docs-site/**', 'docs/**', 'site/**', '.github/workflows/docs-site.yml']
+    paths: ['docs-site/**', 'docs/**', 'site/**', 'plugins/*/README.md', '.github/workflows/docs-site.yml']
 
 permissions:
   contents: read
