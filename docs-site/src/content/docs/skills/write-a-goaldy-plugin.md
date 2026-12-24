@@ -1,7 +1,7 @@
 ---
 title: Write a Goaldy plugin
 description: The skill that writes a plugin with you, from "I want my provider in Goaldy" to a pull request.
-sidebar: { order: 2 }
+sidebar: { order: 5 }
 sources: [public:.claude/skills/write-a-goaldy-plugin/SKILL.md, public:docs/plugins/authoring.md]
 verified: v13.0.0
 ---
