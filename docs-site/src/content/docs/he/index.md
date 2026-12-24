@@ -24,7 +24,7 @@ docker logs goaldy | grep -A1 "Setup token"
   <li><a href="getting-started/install/"><b>תחילת עבודה</b><span>התקנה, הפעלה ראשונה, הכנסת נתונים, גיבויים</span></a></li>
   <li><a href="product/"><b>המוצר</b><span>מה כל חלק ב־Goaldy עושה, ומה לא</span></a></li>
   <li><a href="plugins/"><b>תוספים</b><span>שימוש, כתיבה וסקירה של תוספים</span></a></li>
-  <li><a href="skills/"><b>מיומנויות Claude</b><span>סוכנים שכותבים ובודקים תוספים</span></a></li>
+  <li><a href="skills/"><b>מיומנויות Claude</b><span>סוכנים שמתקינים, מלווים בצעדים הראשונים, מדווחים על תקלות וכותבים תוספים</span></a></li>
   <li><a href="api/"><b>API</b><span>אסימונים, התיעוד המלא, MCP</span></a></li>
   <li><a href="roadmap/"><b>מפת דרכים</b><span>מה יצא, מה הבא, בהמשך</span></a></li>
 </ul>

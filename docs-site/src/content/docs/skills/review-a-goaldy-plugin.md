@@ -1,7 +1,7 @@
 ---
 title: Review a Goaldy plugin
 description: The skill that reviews a plugin pull request and writes a verdict for the owner.
-sidebar: { order: 3 }
+sidebar: { order: 6 }
 sources: [public:.claude/skills/review-a-goaldy-plugin/SKILL.md, public:docs/plugins/review.md]
 verified: v13.0.0
 ---

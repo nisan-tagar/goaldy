@@ -28,6 +28,7 @@ Open http://localhost:3000/setup and enter the token the second command prints.
 
 Prefer Compose, a pinned version, TLS or a NAS? See
 [Getting started](https://nisan-tagar.github.io/goaldy/docs/getting-started/install/).
+Or let Claude Code do it with the [`goaldy-install`](.claude/skills/goaldy-install/SKILL.md) skill.
 
 ## What you get
 
@@ -56,7 +57,11 @@ this repository before it is merged.
 - **REST API.** Every route is described in OpenAPI: [API reference](https://nisan-tagar.github.io/goaldy/docs/api/). Your own instance serves the same at `/api/docs`.
 - **SDK.** [`@goaldy/sdk`](https://www.npmjs.com/package/@goaldy/sdk) on npm: types, the plugin runtime, test helpers and the OpenAPI document. Published with every release.
 - **MCP server.** Point an agent at `/api/mcp` on your instance: [MCP](https://nisan-tagar.github.io/goaldy/docs/api/mcp/).
-- **Claude skills.** [`.claude/skills/`](.claude/skills) holds skills for writing and reviewing a plugin: [Skills](https://nisan-tagar.github.io/goaldy/docs/skills/).
+- **Claude skills.** [`.claude/skills/`](.claude/skills) holds one folder per skill. Clone this repository, open Claude Code in the clone, and say what you want or name the skill: [Skills](https://nisan-tagar.github.io/goaldy/docs/skills/).
+  - `goaldy-install`: from nothing to a running Goaldy with Docker; upgrades, backups, the plugin host.
+  - `goaldy-onboarding`: a household's first use in order, and Claude connected over MCP.
+  - `goaldy-issue-report`: a reproducible, redacted issue, opened only after you approve it.
+  - `write-a-goaldy-plugin` and `review-a-goaldy-plugin`: a plugin from idea to pull request, and its review.
 - **In-app assistant.** Uses a key you supply and never writes without asking.
 
 ## Licence
