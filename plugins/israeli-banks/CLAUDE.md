@@ -17,7 +17,7 @@ first and updates it last. Keep it short: decisions and facts, not a diary.
   - **Who enforces what, in the product.**
     - Every stop answer above ends the job `sign-in` (Task 6). The connection is then `sign_in_failed` and its schedule waits (`sign-in-refused`, or `site-blocked` for a block) until the household acts (Goaldy's plugin schedules).
     - `sync.autoRetry: false` means Goaldy never queues a retry, Host lost included.
-    - `minInterval: 720` makes Goaldy skip a scheduled slot within 12 hours of the last sync, and ask "Sync anyway?" for Sync now.
+    - `minInterval: 1440` (0.1.1; 720 in 0.1.0) makes Goaldy skip a scheduled slot within a day of the last sync, and ask "Sync anyway?" for Sync now.
     - The three-a-day and five-minute rules are the plugin's own (`src/budget.ts`, Task 7). They count `ctx.sync.recentStarts`, the connection's jobs of the last 24 hours, because a sign-in, a discover and a Sync anyway all reach the bank, and Goaldy's gap counts syncs only.
   - **Where real sign-ins run.** Only on a private copy of a ledger, then on the live app through its own UI and API, never by touching its database file, and never against an institution before the end-to-end task.
   - Sign-in details used in a test are read by a script at run time; they are never printed, logged or stored outside the copy app's sealed settings.
@@ -220,3 +220,5 @@ Every new plugin version starts here, and so does a newer `israeli-bank-scrapers
   cannot be told from a live one; the household leaves it unlinked.
   Visa Cal on the live app: first sync `created` 3, 23 and 29, the copy's counts exactly; repeat
   sync nine minutes later `created` 0 on every card.
+- 2026-12-31: 0.1.1. `minInterval` 720 to 1440 (owner: a bank sync more than once a day is not
+  to be a default or a recommendation). Goaldy meets the gap at 0.9 of it, so a daily slot runs.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- A bank is read once a day at most: Goaldy refuses a schedule closer than a day and asks before
+  a second sync within a day (it was 12 hours).
+
 ## 0.1.0
 
 The first release.

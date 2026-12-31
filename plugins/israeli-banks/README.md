@@ -54,9 +54,9 @@ You enter these in the connection form only.
 - **A row is its date, amount, currency and description.** A row already in Goaldy is not written
   again. A row you edit or delete inside the window comes back on the next sync: Goaldy mirrors
   the bank.
-- **Once a day is enough.** A new connection syncs daily at 06:00, within 30 minutes. Change it
-  with Edit schedule on the connection, or on Settings › System › Schedules. Goaldy refuses a
-  schedule closer than 12 hours.
+- **Once a day, no more.** A new connection syncs once a day, in the morning. Change the
+  time with Edit schedule on the connection, or on Settings › System › Schedules. Goaldy refuses a
+  schedule closer than a day, and asks before a second sync within a day.
 
 ### Keeping the sign-in safe
 
