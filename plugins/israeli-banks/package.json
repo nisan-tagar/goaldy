@@ -1,0 +1,18 @@
+{
+  "name": "goaldy-plugin-israeli-banks",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.22.2" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "build": "goaldy-plugin build"
+  },
+  "dependencies": {
+    "israeli-bank-scrapers-core": "6.13.3",
+    "puppeteer-core": "24.43.1"
+  },
+  "devDependencies": {
+    "@goaldy/sdk": "13.3.0"
+  }
+}

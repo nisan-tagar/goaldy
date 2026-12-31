@@ -1,0 +1,160 @@
+{
+  "id": "israeli-banks",
+  "name": "Israeli Bank Scrapers",
+  "version": "0.1.0",
+  "author": "Goaldy",
+  "keywords": ["israel", "bank", "credit card", "beinleumi", "hapoalim", "leumi", "visa cal", "isracard"],
+  "icon": "icon.png",
+  "provides": ["sync"],
+  "permissions": ["transactions:write"],
+  "requires": ["browser"],
+  "check": "discover",
+  "howItWorks": [
+    {
+      "title": {
+        "en": "Sign in",
+        "he": "התחברות"
+      },
+      "text": {
+        "en": "Choose your bank or card company and enter its sign-in. It is sealed in Goaldy.",
+        "he": "בחרו את הבנק או חברת האשראי והזינו את פרטי ההתחברות. הם נשמרים מוצפנים ב-Goaldy."
+      }
+    },
+    {
+      "title": {
+        "en": "Pick accounts",
+        "he": "בחירת חשבונות"
+      },
+      "text": {
+        "en": "Goaldy lists every account the sign-in holds. Link each to a Goaldy account, or leave it out.",
+        "he": "Goaldy מציג כל חשבון שבפרטי ההתחברות. קשרו כל אחד לחשבון ב-Goaldy, או השאירו אותו בחוץ."
+      }
+    },
+    {
+      "title": {
+        "en": "Sync together",
+        "he": "סנכרון יחד"
+      },
+      "text": {
+        "en": "One sync signs in once and updates every linked account. Pending charges wait until they settle.",
+        "he": "סנכרון אחד מתחבר פעם אחת ומעדכן כל חשבון מקושר. חיובים בהמתנה ממתינים עד שייקלטו."
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "institution",
+      "type": "select",
+      "required": true,
+      "fixed": true,
+      "options": [
+        { "value": "hapoalim" },
+        { "value": "leumi" },
+        { "value": "mizrahi" },
+        { "value": "discount" },
+        { "value": "mercantile" },
+        { "value": "otsarHahayal" },
+        { "value": "beinleumi" },
+        { "value": "massad" },
+        { "value": "pagi" },
+        { "value": "union" },
+        { "value": "yahav" },
+        { "value": "visaCal" },
+        { "value": "max" },
+        { "value": "isracard" },
+        { "value": "amex" },
+        { "value": "behatsdaa" },
+        { "value": "beyahadBishvilha" }
+      ]
+    },
+    {
+      "id": "userCode",
+      "type": "secret",
+      "required": true,
+      "showWhen": {
+        "field": "institution",
+        "in": ["hapoalim"]
+      }
+    },
+    {
+      "id": "username",
+      "type": "secret",
+      "required": true,
+      "showWhen": {
+        "field": "institution",
+        "in": ["leumi", "mizrahi", "otsarHahayal", "beinleumi", "massad", "pagi", "union", "yahav", "visaCal", "max"]
+      }
+    },
+    {
+      "id": "id",
+      "type": "secret",
+      "required": true,
+      "showWhen": {
+        "field": "institution",
+        "in": ["discount", "mercantile", "isracard", "amex", "behatsdaa", "beyahadBishvilha"]
+      }
+    },
+    {
+      "id": "num",
+      "type": "secret",
+      "required": true,
+      "showWhen": {
+        "field": "institution",
+        "in": ["discount", "mercantile"]
+      }
+    },
+    {
+      "id": "nationalID",
+      "type": "secret",
+      "required": true,
+      "showWhen": {
+        "field": "institution",
+        "in": ["yahav"]
+      }
+    },
+    {
+      "id": "card6Digits",
+      "type": "secret",
+      "required": true,
+      "showWhen": {
+        "field": "institution",
+        "in": ["isracard", "amex"]
+      }
+    },
+    {
+      "id": "password",
+      "type": "secret",
+      "required": true
+    }
+  ],
+  "sync": {
+    "refreshes": ["transactions"],
+    "minInterval": 720,
+    "readBack": {
+      "defaultDays": 14,
+      "maxDays": 365
+    },
+    "history": {
+      "maxDays": 1095,
+      "maxDaysBy": {
+        "field": "institution",
+        "days": {
+          "yahav": 88,
+          "discount": 363,
+          "mercantile": 363,
+          "hapoalim": 364,
+          "union": 364,
+          "mizrahi": 365,
+          "isracard": 365,
+          "amex": 365,
+          "beyahadBishvilha": 365,
+          "visaCal": 545,
+          "leumi": 1094,
+          "max": 1461
+        }
+      }
+    },
+    "autoRetry": false
+  },
+  "maxJobMinutes": 30
+}
