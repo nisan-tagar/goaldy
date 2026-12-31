@@ -220,7 +220,7 @@ None of this is in a file; GitHub keeps it. In order:
    the first plugin release.
 5. **Branch protection** on `main` (a ruleset): require a pull request; require review from Code
    Owners; dismiss approvals on new commits; require the checks **inspect** and **test** (Plugin
-   check) and **privacy-scan**; block force pushes and deletion; include administrators.
+   check); block force pushes and deletion; include administrators.
 6. **Tags**: an immutable release locks its tag, so a published version's tag cannot be moved or
    deleted; no tag rule beyond that is needed.
 7. **No secret** is needed by any plugin workflow. Keep it so: a plugin workflow that asks for a

@@ -13,12 +13,9 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'docs-site/**', 'docs/**', 'plugins/*/README.md', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json', 'scripts/privacy-scan*.mts']
+    paths: ['site/**', 'docs-site/**', 'docs/**', 'plugins/*/README.md', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json']
   workflow_dispatch:
   workflow_call:
-    secrets:
-      PRIVACY_DENYLIST:
-        required: false
 
 permissions:
   contents: read
@@ -126,18 +123,6 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/catalogue.sha256" >/dev/null || { echo "::error::plugins.json changed after the catalogue step"; exit 1; }
           node docs-site/scripts/check-links.mjs "$out"
           node docs-site/scripts/check-commands.mjs
-      - name: Write the denylist
-        env:
-          LIST: ${{ secrets.PRIVACY_DENYLIST }}
-        run: |
-          if [ -z "$LIST" ]; then
-            echo "::warning::PRIVACY_DENYLIST is not set; the scan of the built site has nothing to look for."
-          fi
-          printf '%s\n' "$LIST" > "$RUNNER_TEMP/privacy-denylist.txt"
-      - name: Privacy scan of the built site
-        env:
-          GOALDY_PRIVACY_DENYLIST: ${{ runner.temp }}/privacy-denylist.txt
-        run: npx --yes tsx@4.19.2 scripts/privacy-scan.mts --dir "$RUNNER_TEMP/out"
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

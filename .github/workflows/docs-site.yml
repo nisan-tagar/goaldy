@@ -4,8 +4,7 @@ name: Docs site
 # guides and plugin READMEs it copies (docs/, plugins/*/README.md) or the landing page it links to, so a broken build is caught before
 # merge and never stops pages.yml's deploy. The same checks as the deploy, without the plugin
 # catalogue: the site's internal links, the commands on the Getting started pages against their
-# public sources. The privacy scan of the built output runs in pages.yml only (see below). The
-# built docs are uploaded as a workflow artifact for seven days; nothing is posted or deployed.
+# public sources. The built docs are uploaded as a workflow artifact for seven days; nothing is posted or deployed.
 on:
   pull_request:
     paths: ['docs-site/**', 'docs/**', 'site/**', 'plugins/*/README.md', '.github/workflows/docs-site.yml']
@@ -53,9 +52,6 @@ jobs:
           cp -R docs-site/dist "$out/docs"
           node docs-site/scripts/check-links.mjs "$out"
           node docs-site/scripts/check-commands.mjs
-      # No privacy scan here: the scan has no rules of its own, only the PRIVACY_DENYLIST secret,
-      # and a secret must not reach a step that runs the pull request's own code. pages.yml scans
-      # the assembled site with the denylist on main, before anything is deployed.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: docs-site

@@ -82,9 +82,9 @@ are published here.
 | `docs/` | Install, operator and plugin guides |
 | `site/` | The website and the plugin catalogue, published to GitHub Pages |
 | `docker-compose.yml`, `docker-compose.browser.yml`, `browser/` | Deploy files, and the browser layer for plugins that need one |
-| `scripts/` | The privacy scan, the plugin checks, the catalogue build and the smoke test |
+| `scripts/` | The plugin checks, the catalogue build and the smoke test |
 | `.claude/skills/` | Agent skills |
 
 **No personal data, ever.** Every screenshot comes from a hand-written demo ledger, every
-fixture is invented, and a privacy scan runs on every push. If you report a bug, keep your own
+fixture is invented, and every plugin is reviewed before it is published. If you report a bug, keep your own
 ledger out of it too; the issue template says how.
