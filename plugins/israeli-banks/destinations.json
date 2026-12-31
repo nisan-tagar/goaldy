@@ -1,0 +1,22 @@
+{
+  "network": ["api.cal-online.co.il"],
+  "browser": [
+    "*.bankhapoalim.co.il",
+    "*.bankleumi.co.il",
+    "*.leumi.co.il",
+    "*.mizrahi-tefahot.co.il",
+    "*.telebank.co.il",
+    "*.bankotsar.co.il",
+    "*.fibi.co.il",
+    "*.bankmassad.co.il",
+    "*.pagi.co.il",
+    "*.unionbank.co.il",
+    "*.yahav.co.il",
+    "*.cal-online.co.il",
+    "*.max.co.il",
+    "*.isracard.co.il",
+    "*.americanexpress.co.il",
+    "*.behatsdaa.org.il",
+    "*.hist.org.il"
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "description": "Israeli banks and card companies in Goaldy, through the open-source Israeli Bank Scrapers project (github.com/eshaham/israeli-bank-scrapers).",
+  "setup": {
+    "steps": [
+      "Add the browser layer to your Goaldy first: this plugin signs in through a browser.",
+      "Sign in once on the institution's own site, and finish any \"change your password\" it asks for.",
+      "Choose the institution, then fill in only the fields shown for it.",
+      "Check sign-in.",
+      "Link each account to a Goaldy account, or leave it out, and pick its History from.",
+      "Sync."
+    ]
+  },
+  "settings": {
+    "institution": {
+      "label": "Bank or card company",
+      "help": "Chosen once, when the connection is made.",
+      "options": {
+        "hapoalim": "Bank Hapoalim",
+        "leumi": "Bank Leumi",
+        "mizrahi": "Mizrahi Tefahot",
+        "discount": "Discount Bank",
+        "mercantile": "Mercantile Bank",
+        "otsarHahayal": "Bank Otsar Hahayal",
+        "beinleumi": "Beinleumi (FIBI)",
+        "massad": "Bank Massad",
+        "pagi": "Bank Pagi",
+        "union": "Union Bank",
+        "yahav": "Bank Yahav",
+        "visaCal": "Visa Cal",
+        "max": "Max",
+        "isracard": "Isracard",
+        "amex": "American Express",
+        "behatsdaa": "Behatsdaa",
+        "beyahadBishvilha": "Beyahad Bishvilha"
+      }
+    },
+    "userCode": {
+      "label": "User code",
+      "help": "The user code you sign in with on the bank's site."
+    },
+    "username": {
+      "label": "Username",
+      "help": "The username you sign in with on the site."
+    },
+    "id": {
+      "label": "ID number",
+      "help": "Your Israeli ID number (teudat zehut), as you type it on the site."
+    },
+    "num": {
+      "label": "Identification code",
+      "help": "The identification code the site asks for besides your ID and password."
+    },
+    "nationalID": {
+      "label": "National ID",
+      "help": "Your Israeli ID number (teudat zehut)."
+    },
+    "card6Digits": {
+      "label": "Card's last 6 digits",
+      "help": "The last six digits of one of your cards."
+    },
+    "password": {
+      "label": "Password",
+      "help": "The password you sign in with on the site. It is sealed in Goaldy."
+    }
+  },
+  "messages": {
+    "institution_not_supported": "\"{institution}\" is not a bank or card company this plugin supports.",
+    "field_missing": "The sign-in field {field} is empty: fill it in.",
+    "field_malformed": "The sign-in field {field} is not in the form the site expects: check it.",
+    "sign_in_refused": "The bank refused the sign-in: check the details, then Sign in again.",
+    "change_password": "The site asks for a new password: change it on the site, then update it here.",
+    "account_locked": "The bank locked this sign-in: unlock it with the bank, then Sign in again.",
+    "needs_code": "The site asks for a one-time code, which this plugin cannot give.",
+    "sign_in_unrecognised": "The site answered the sign-in with a page Goaldy does not recognise: sign in on the site, then Sign in again.",
+    "site_timeout": "The site took too long to answer. Goaldy tries again at the next sync.",
+    "site_error": "The site failed: {reason}",
+    "sign_in_budget": "Three sign-ins a day, two in five minutes: the next may start after {after}.",
+    "history_capped": "{institution} keeps no more: read from {from}.",
+    "history_too_long": "{institution}'s whole history took too long: read from {from} next time.",
+    "read_too_long": "The read took too long: the next sync reads this account again.",
+    "account_not_found": "The site did not list this account this time: the others were written.",
+    "goaldy_refused": "Goaldy refused this account's rows (status {status}): the others went on.",
+    "rows_refused": "{count} rows were not written: Goaldy would refuse them."
+  }
+}
