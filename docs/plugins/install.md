@@ -22,6 +22,7 @@ GOALDY_PLUGIN_HOST_KEY=<the key>
 
 Then `docker compose up -d`. Goaldy restarts with the key and the plugin host starts. With the
 profile in `.env`, every ordinary command (`pull`, `up`, `restart`, `down`) includes the host.
+Last, turn on the Plugins switch in Settings › Plugins: until you do, Goaldy turns the host away.
 
 - **The plugins folder** must be yours and writable by you only. The host refuses a folder others
   can write (a `002` umask makes one), one it cannot list (`077`), and one root owns, which Docker

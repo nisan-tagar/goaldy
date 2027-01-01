@@ -5,7 +5,16 @@
 #   asset host inside this project only, so a version installs exactly as a published one does;
 # - the run's throwaway CA: Goaldy trusts it through NODE_EXTRA_CA_CERTS; the host's installer
 #   child gets PATH alone by design, so for the host the CA replaces the image's system bundle
-#   (one file, read-only) and the host runs `node --use-system-ca`.
+#   (one file, read-only) and the host runs `node --use-system-ca`;
+# - both networks `internal`: nothing in the project reaches the internet, so no plugin sign-in
+#   can reach a bank or a broker. The run needs none: it serves every file itself, and smoke.sh
+#   checks this before it tries any sign-in.
+networks:
+  default:
+    internal: true
+  plugins:
+    internal: true
+
 services:
   goaldy:
     image: ${SMOKE_APP_IMAGE:?smoke.sh sets it}
