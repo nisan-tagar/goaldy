@@ -1,0 +1,27 @@
+name: Landing page on an app release
+
+# An app release (`vX.Y.Z`) is published here: rebuild the landing page, so the docs' changelog,
+# which pages.yml builds from the releases list, has it within minutes. pages.yml cannot run on
+# the release itself: a release event runs on its tag, and the github-pages environment deploys
+# from `main` only (docs/plugins/review.md, "Settings the owner turns on by hand"; keep it). So
+# this starts pages.yml on `main`, which this repository's own token may do. A plugin release
+# (`<id>-X.Y.Z`) is made with that token, starts no workflow, and is skipped here all the same:
+# plugin-publish.yml already rebuilds the page after one.
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  pages:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run pages.yml on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
