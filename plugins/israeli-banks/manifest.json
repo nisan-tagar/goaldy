@@ -1,7 +1,7 @@
 {
   "id": "israeli-banks",
   "name": "Israeli Bank Scrapers",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Goaldy",
   "keywords": ["israel", "bank", "credit card", "beinleumi", "hapoalim", "leumi", "visa cal", "isracard"],
   "icon": "icon.png",
@@ -129,7 +129,7 @@
   ],
   "sync": {
     "refreshes": ["transactions"],
-    "minInterval": 720,
+    "minInterval": 1440,
     "readBack": {
       "defaultDays": 14,
       "maxDays": 365
