@@ -5,7 +5,9 @@ name: Landing page
 # plugins/files/<id>/<version>/<path>, built by scripts/build-catalogue.mjs from every plugin
 # release, and the docs site (docs-site/, Astro Starlight) under /goaldy/docs/. Settings › Pages ›
 # Source must be "GitHub Actions" once; after that every push to main that touches site/, the
-# docs or the catalogue's script redeploys, and plugin-publish.yml calls this after each release.
+# docs or the catalogue's script redeploys, plugin-publish.yml calls this after every push under
+# plugins/ (so this file does not watch plugins/ itself: one deploy per merge, not two), and
+# pages-on-release.yml starts it on main after each app release, for the changelog.
 # The catalogue is checked against the one published now: a release whose files changed since it
 # was listed stops the deploy, and the site stays as it was. So does a docs build or check that
 # fails; docs-site.yml runs the same build and checks on every pull request that touches the
@@ -13,7 +15,7 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'docs-site/**', 'docs/**', 'plugins/*/README.md', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json']
+    paths: ['site/**', 'docs-site/**', 'docs/**', '.github/workflows/pages.yml', 'scripts/build-catalogue.mjs', 'scripts/plugin-ids.mjs', 'scripts/lib/**', 'scripts/package.json', 'scripts/package-lock.json']
   workflow_dispatch:
   workflow_call:
 

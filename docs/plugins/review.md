@@ -226,9 +226,34 @@ None of this is in a file; GitHub keeps it. In order:
 7. **No secret** is needed by any plugin workflow. Keep it so: a plugin workflow that asks for a
    secret is a change to review on its own.
 
+## After an app release
+
+Each app release (`vX.Y.Z`) is published on this repository, and two workflows follow it. A
+plugin release (`<id>-X.Y.Z`) starts neither.
+
+- `plugin-e2e.yml` runs that release's images as a household does (the compose file, the browser
+  layer built on the host image) and installs every plugin the published catalogue lists, at its
+  newest version. On the lean host a plugin that needs the browser must be listed as the host
+  cannot run it, and refused; every other one must install. Then on the host with its browser, the
+  rest must install. Each installed `main.js` must be the released one, and the plugin itself must
+  refuse a sign-in with blank credentials. The sample is installed from a catalogue and from a
+  folder, and synced. It also runs weekly on the latest release, and by hand for any release.
+- `pages-on-release.yml` rebuilds the landing page on `main`, so the docs' changelog lists the
+  release.
+
+**No sign-in reaches a bank or a broker**, because banks lock an account after failed sign-ins.
+The run's networks have no internet, checked before any sign-in, and the credentials are blank,
+which a plugin refuses before it makes a call. Only the runner downloads the images, the
+catalogue and the release files.
+
+The host image follows its release by a few minutes, and only when the host changed. So the run
+waits up to 20 minutes for `goaldy-plugin-host:<tag>`, then tests `:latest`, the host households
+run. A failure opens an issue named for the tag, or comments on the open one: it says which
+plugin and which step failed.
+
 ## Owner prerequisites for the end-to-end run
 
-`plugin-e2e.yml` runs weekly on the published images. It stops with one line until:
+`plugin-e2e.yml` stops with one line until:
 
 - `ghcr.io/nisan-tagar/goaldy` has a release with the plugin layer (`GET /api/plugin-host`
   answers, not 404), and the package is public;
