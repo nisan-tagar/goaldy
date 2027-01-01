@@ -1,41 +1,126 @@
 name: Plugin end to end
 
-# Weekly, and by hand: the published Goaldy and plugin host images, run as a household runs them
-# (docker-compose.yml with the plugins profile, the browser layer built on the host image), the
-# sample built from this repository with @goaldy/sdk from npm, installed from a catalogue the run
-# serves and from a folder, and synced. scripts/e2e/smoke.sh; it stops with one line when the
-# images or the SDK are not published yet. No secret, a read-only token, nothing pushed.
+# The published images of one app release, run as a household runs them (docker-compose.yml with
+# the plugins profile, the browser layer built on the host image), with every plugin the published
+# catalogue lists installed and refused a blank sign-in, and the sample built from this repository
+# with @goaldy/sdk from npm, installed from a catalogue the run serves and from a folder, and
+# synced. scripts/e2e/smoke.sh; it stops with one line when the images or the SDK are not
+# published yet. No secret, nothing pushed, and nothing in the run reaches the internet but the
+# runner's own downloads: no sign-in reaches a bank or a broker.
+#   release   an app release (`vX.Y.Z`) is published here: that tag's images. A plugin release
+#             (`<id>-X.Y.Z`) is made with this repository's own token, which starts no workflow,
+#             and is skipped here all the same. A failure opens an issue for the tag, or adds to
+#             the open one.
+#   schedule  weekly, the latest app release.
+#   dispatch  by hand, any app release (or the latest).
+# The app image is pushed before its release is published; the host image after, and only when
+# the host changed: a release run waits for `goaldy-plugin-host:<tag>`, and without one by then
+# runs the host households have, `:latest`.
 on:
+  release:
+    types: [published]
   schedule:
     - cron: '23 5 * * 1'
   workflow_dispatch:
     inputs:
-      app_image:
-        description: The Goaldy image
-        default: ghcr.io/nisan-tagar/goaldy:latest
-      host_image:
-        description: The plugin host image
-        default: ghcr.io/nisan-tagar/goaldy-plugin-host:latest
+      tag:
+        description: The app release to test (vX.Y.Z); empty is the latest
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: plugin-e2e
-  cancel-in-progress: true
+  group: plugin-e2e-${{ github.event.release.tag_name || inputs.tag || 'latest' }}
+  cancel-in-progress: false
 
 jobs:
   smoke:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.images.outputs.tag }}
+      failures: ${{ steps.smoke.outputs.failures }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22' }
-      - name: Smoke test
+      - name: The release's images
+        id: images
         env:
-          SMOKE_APP_IMAGE: ${{ inputs.app_image || 'ghcr.io/nisan-tagar/goaldy:latest' }}
-          SMOKE_HOST_IMAGE: ${{ inputs.host_image || 'ghcr.io/nisan-tagar/goaldy-plugin-host:latest' }}
-        run: bash scripts/e2e/smoke.sh
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          [ -n "$TAG" ] || TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::not an app release tag: $TAG"; exit 1; }
+          app="ghcr.io/$GITHUB_REPOSITORY_OWNER/goaldy:$TAG"
+          host="ghcr.io/$GITHUB_REPOSITORY_OWNER/goaldy-plugin-host:$TAG"
+          # A release's host image follows its release by minutes, if the host changed at all.
+          wait=0; [ "$EVENT" = release ] && wait=1200
+          until=$(( $(date +%s) + wait ))
+          until docker manifest inspect "$host" > /dev/null 2>&1; do
+            if [ "$(date +%s)" -ge "$until" ]; then
+              host="ghcr.io/$GITHUB_REPOSITORY_OWNER/goaldy-plugin-host:latest"
+              echo "::notice title=Plugin host::No host image for $TAG: this release did not change the host; testing :latest"
+              break
+            fi
+            sleep 30
+          done
+          echo "app $app, host $host" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "tag=$TAG"; echo "app=$app"; echo "host=$host"; } >> "$GITHUB_OUTPUT"
+      - name: Smoke test
+        id: smoke
+        env:
+          SMOKE_APP_IMAGE: ${{ steps.images.outputs.app }}
+          SMOKE_HOST_IMAGE: ${{ steps.images.outputs.host }}
+          SMOKE_FAILURES: ${{ runner.temp }}/failures.txt
+        run: |
+          set -uo pipefail
+          code=0
+          bash scripts/e2e/smoke.sh || code=$?
+          if [ -s "$SMOKE_FAILURES" ]; then
+            { echo 'failures<<SMOKE_EOF'; grep -v '^SMOKE_EOF$' "$SMOKE_FAILURES" | head -c 20000; echo; echo SMOKE_EOF; } >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+
+  # Only after a release, and in its own job: the one that may write issues runs nothing else.
+  issue:
+    needs: smoke
+    if: failure() && github.event_name == 'release' && needs.smoke.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or add to the release's issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.smoke.outputs.tag }}
+          FAILURES: ${{ needs.smoke.outputs.failures }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Plugin end to end fails on $TAG"
+          {
+            echo "The published plugins do not all install and run on the $TAG images."
+            echo
+            echo "Each line is a check that failed, named \`<plugin>.<step>\` (the sample's and the household's under their own names):"
+            echo
+            echo '```'
+            printf '%s\n' "${FAILURES:-no check line: the run stopped before its checks, see the run}"
+            echo '```'
+            echo
+            echo "Run: $RUN_URL"
+          } > body.md
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file body.md
+          fi
