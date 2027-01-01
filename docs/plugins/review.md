@@ -228,8 +228,8 @@ None of this is in a file; GitHub keeps it. In order:
 
 ## After an app release
 
-Each app release (`vX.Y.Z`) is published on this repository, and two workflows follow it. A
-plugin release (`<id>-X.Y.Z`) starts neither.
+Each app release (`vX.Y.Z`) is published on this repository, and three workflows follow it. A
+plugin release (`<id>-X.Y.Z`) starts none of them.
 
 - `plugin-e2e.yml` runs that release's images as a household does (the compose file, the browser
   layer built on the host image) and installs every plugin the published catalogue lists, at its
@@ -240,6 +240,13 @@ plugin release (`<id>-X.Y.Z`) starts neither.
   folder, and synced. It also runs weekly on the latest release, and by hand for any release.
 - `pages-on-release.yml` rebuilds the landing page on `main`, so the docs' changelog lists the
   release.
+- `sdk-compat.yml` waits up to 30 minutes for the release's `@goaldy/sdk` on npm, then runs each
+  catalogue plugin's tests, a type check, two builds and the plugin check on it, in the runner's
+  copy; nothing in the plugin changes. A plugin that pins that version already is skipped, and a
+  release npm never gets an SDK for ends in one line. A failure opens an issue named for the SDK
+  version, or comments on the open one: the plugin's author moves it in a new version, which you
+  review as any update ([authoring.md](authoring.md#the-sdk-on-npm)). It also runs weekly, on
+  what changed, and by hand for any version.
 
 **No sign-in reaches a bank or a broker**, because banks lock an account after failed sign-ins.
 The run's networks have no internet, checked before any sign-in, and the credentials are blank,
