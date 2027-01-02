@@ -297,8 +297,9 @@ assert.equal(ctx.goaldy.trades.length, 1)
 assert.equal(ctx.goaldy.valuations.length, 1)
 ```
 
-Nothing type-checks a plugin: the build (esbuild) strips types without reading them, so the tests
-are what catch a wrong field.
+The build (esbuild) strips types without reading them, so the tests are what catch a wrong field.
+The SDK compatibility run below type-checks each catalogue plugin, but counts only the errors a new
+SDK adds.
 
 ## Try it in your own Goaldy
 
@@ -350,6 +351,22 @@ permission always waits for the household's approval.
 exact version and commit their lockfile; a new plugin does the same. A plugin still on the old
 placeholder `0.0.0-unpublished` stops the checks with one line: pin a published version and commit
 the lockfile `npm install` writes.
+
+A plugin keeps its pin until you move it. The pin is part of the version the owner reviewed and
+released, so a new SDK reaches a plugin only in a new plugin version: raise `version`, pin the
+SDK, commit the lockfile, and the pull request is checked and reviewed like any other. No bot
+opens that pull request for you. Dependabot keeps only this repository's own copies current, the
+checks in `scripts/` and the docs site, in one pull request a week that the owner merges. The
+template and the sample are moved by hand, with their version.
+
+So that a plugin learns early when it is behind, `sdk-compat.yml` tries every catalogue plugin on
+each new SDK, in the runner's copy only: its locked dependencies, the SDK swapped to the new
+version, then its tests (with no network), a type check, two builds and the plugin check
+(`scripts/sdk-compat.sh`, which you can run on your own folder). It runs after each app release,
+once npm has that release's SDK, weekly, and by hand for any version. A plugin that already pins
+the version is skipped, and so is a week in which neither the SDK nor the plugin changed. A failure
+opens an issue named for the SDK version, with each plugin and the step that failed, or comments
+on the open one.
 
 The sample plugin is never released or listed in the catalogue: it writes invented figures and
 exists for the checks and the smoke test.

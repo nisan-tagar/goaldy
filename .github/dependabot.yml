@@ -1,0 +1,25 @@
+# Keeps this repository's own users of @goaldy/sdk on the current version: the checks (scripts/)
+# and the docs site, whose SDK page and API reference are built from the pinned package. One
+# pull request a week for both, which plugin-check.yml and docs-site.yml check like any other;
+# the owner merges it, nothing merges itself.
+# The plugins are not here, on purpose. A published plugin moves to a new SDK only in a new plugin
+# version that is reviewed and released (docs/plugins/authoring.md, "The SDK on npm"), and the
+# template and the sample need their version raised with the pin, which a bot cannot do.
+# sdk-compat.yml tests each plugin on a new SDK without changing it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ['/scripts', '/docs-site']
+    schedule:
+      interval: weekly
+      day: tuesday
+    allow:
+      - dependency-name: '@goaldy/sdk'
+    groups:
+      goaldy-sdk:
+        patterns: ['@goaldy/sdk']
+    versioning-strategy: increase
+    open-pull-requests-limit: 1
+    labels: []
+    commit-message:
+      prefix: chore(deps)

@@ -1,0 +1,11 @@
+{
+  "name": "goaldy-sdk-compat-tools",
+  "private": true,
+  "license": "MIT",
+  "description": "The type checker the SDK compatibility run (scripts/sdk-compat.sh) checks each plugin with: exact versions, from npm.",
+  "engines": { "node": ">=22.18" },
+  "dependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}

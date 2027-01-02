@@ -1,0 +1,195 @@
+name: SDK compatibility
+
+# Every catalogue plugin against a new @goaldy/sdk, before its author moves to it: the plugin's
+# own locked dependencies, then, in the runner's copy only, the SDK swapped to the version under
+# test, and the plugin's tests (with no network), a type check, two builds and the plugin check
+# (scripts/sdk-compat.sh). Nothing is committed: a published plugin moves to a new SDK only by a
+# new plugin version, reviewed (docs/plugins/authoring.md, "The SDK on npm"). No secret, no write.
+#   release   an app release (`vX.Y.Z`) is published here: that release's SDK, once npm has it.
+#             The app publishes the SDK after its release, so the run waits up to 30 minutes, and
+#             a release npm never gets an SDK for is a one-line skip. A plugin release
+#             (`<id>-X.Y.Z`) is skipped.
+#   schedule  weekly, npm's `latest`: the SDK a release run may have missed (a release made by
+#             hand), and each plugin that changed since.
+#   dispatch  by hand, any version on npm (or `latest`), every plugin.
+# What was tested is read from npm and git, never stored: a plugin that already pins the version
+# is skipped (its own plugin check ran on it), and a weekly run tests only an SDK npm published in
+# the last eight days, or a plugin folder that changed in them. Else it ends in seconds, saying so.
+# A failure opens an issue named for the SDK version, or comments on the open one.
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: '47 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The @goaldy/sdk version to test (X.Y.Z); empty is npm's latest
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-compat-${{ github.event.release.tag_name || inputs.version || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      plugins: ${{ steps.plan.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Which SDK, and which plugins it is new to
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          on_npm() { npm view "@goaldy/sdk@$1" version --registry=https://registry.npmjs.org/ 2> /dev/null | tail -n 1; }
+          skip() { echo "::notice title=SDK compatibility::$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; echo 'plugins=[]' >> "$GITHUB_OUTPUT"; exit 0; }
+          case "$EVENT" in
+            release)
+              version=${TAG#v}
+              [[ "$version" =~ $VERSION_RE ]] || { echo "::error::not an app release tag: $TAG"; exit 1; }
+              until=$(( $(date +%s) + 1800 ))
+              until [ "$(on_npm "$version")" = "$version" ]; do
+                [ "$(date +%s)" -lt "$until" ] || skip "npm has no @goaldy/sdk $version 30 minutes after $TAG: this release published no SDK, so no plugin has a new one to meet."
+                sleep 30
+              done ;;
+            workflow_dispatch)
+              version=${INPUT:-$(npm view @goaldy/sdk dist-tags.latest --registry=https://registry.npmjs.org/)}
+              [[ "$version" =~ $VERSION_RE ]] || { echo "::error::not a version: $version"; exit 1; }
+              [ "$(on_npm "$version")" = "$version" ] || { echo "::error::npm has no @goaldy/sdk $version"; exit 1; } ;;
+            schedule)
+              version=$(npm view @goaldy/sdk dist-tags.latest --registry=https://registry.npmjs.org/)
+              [[ "$version" =~ $VERSION_RE ]] || { echo "::error::npm's latest is not a version: $version"; exit 1; }
+              published=$(npm view @goaldy/sdk "time[$version]" --registry=https://registry.npmjs.org/)
+              fresh=$(node -e 'const t = Date.parse(process.argv[1]); if (Number.isNaN(t)) process.exit(1); console.log(Date.now() - t < 8 * 86400e3)' "$published") \
+                || { echo "::error::npm gives no publish time for @goaldy/sdk $version"; exit 1; } ;;
+            *) echo "::error::unexpected event $EVENT"; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "### @goaldy/sdk $version" >> "$GITHUB_STEP_SUMMARY"
+          # The catalogue's plugins, as plugin-publish.yml reads them: plain folders by git's
+          # record, the template and the sample aside (neither is ever published).
+          node scripts/plugin-ids.mjs --repo . --all > "$RUNNER_TEMP/set.json"
+          if [ "$(jq '.problems | length' "$RUNNER_TEMP/set.json")" != 0 ]; then
+            jq -r '.problems[] | "::error::" + (.message | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub("::"; ": :"))' "$RUNNER_TEMP/set.json"; exit 1
+          fi
+          echo '[]' > "$RUNNER_TEMP/plugins.json"
+          for id in $(jq -r '.ids[]' "$RUNNER_TEMP/set.json"); do
+            [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || continue
+            [ "$id" = sample ] && continue
+            pin=$(jq -r '(.dependencies // {})["@goaldy/sdk"] // (.devDependencies // {})["@goaldy/sdk"] // ""' "plugins/$id/package.json")
+            if [ "$pin" = "$version" ]; then
+              echo "- $id: pins $version already; its own plugin check ran on it" >> "$GITHUB_STEP_SUMMARY"; continue
+            fi
+            if [ "$EVENT" = schedule ] && [ "$fresh" != true ] && [ -z "$(git log -1 --since='8 days ago' --format=%H -- "plugins/$id")" ]; then
+              echo "- $id (on $pin): tested on $version when it was new; unchanged since" >> "$GITHUB_STEP_SUMMARY"; continue
+            fi
+            jq --arg id "$id" '. + [$id]' "$RUNNER_TEMP/plugins.json" > "$RUNNER_TEMP/p.tmp" && mv "$RUNNER_TEMP/p.tmp" "$RUNNER_TEMP/plugins.json"
+          done
+          [ "$(jq length "$RUNNER_TEMP/plugins.json")" != 0 ] || skip "Nothing new to test on @goaldy/sdk $version: every catalogue plugin pins it, or was tested on it and has not changed."
+          echo "plugins=$(jq -c . "$RUNNER_TEMP/plugins.json")" >> "$GITHUB_OUTPUT"
+          echo "To test: $(jq -c . "$RUNNER_TEMP/plugins.json")"
+
+  compat:
+    needs: plan
+    if: needs.plan.outputs.plugins != '[]' && needs.plan.outputs.plugins != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      failures: ${{ steps.compat.outputs.failures }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Install the checks and the type checker, the checks on the SDK under test
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          q=(--ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/)
+          (cd scripts && rm -f .npmrc && npm ci "${q[@]}" && npm install --no-save "${q[@]}" "@goaldy/sdk@$VERSION")
+          (cd scripts/compat && rm -f .npmrc && npm ci "${q[@]}")
+      - name: Each plugin on the SDK under test
+        id: compat
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          PLUGINS: ${{ needs.plan.outputs.plugins }}
+        run: |
+          set -uo pipefail
+          { echo '| Plugin | Its pin | Result |'; echo '|---|---|---|'; } >> "$GITHUB_STEP_SUMMARY"
+          : > "$RUNNER_TEMP/failures.txt"
+          for id in $(jq -r '.[]' <<< "$PLUGINS"); do
+            [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a plugin id: $id"; exit 1; }
+            pin=$(jq -r '(.dependencies // {})["@goaldy/sdk"] // (.devDependencies // {})["@goaldy/sdk"] // ""' "plugins/$id/package.json")
+            echo "::group::$id"
+            bash scripts/sdk-compat.sh "plugins/$id" "$VERSION" "$RUNNER_TEMP/compat" | tee "$RUNNER_TEMP/$id.out"
+            echo "::endgroup::"
+            verdict=$(grep -m1 -E "^$id: " "$RUNNER_TEMP/$id.out" || echo "$id: NOT compatible with @goaldy/sdk $VERSION: the run stopped")
+            case "$verdict" in
+              "$id: compatible"*) echo "| $id | $pin | compatible |" >> "$GITHUB_STEP_SUMMARY" ;;
+              *) step=${verdict##*: }
+                 echo "| $id | $pin | **not compatible**: $step |" >> "$GITHUB_STEP_SUMMARY"
+                 echo "$id (pins $pin): $step" >> "$RUNNER_TEMP/failures.txt"
+                 echo "::error title=$id::not compatible with @goaldy/sdk $VERSION: $step" ;;
+            esac
+          done
+          if [ -s "$RUNNER_TEMP/failures.txt" ]; then
+            { echo 'failures<<COMPAT_EOF'; grep -v '^COMPAT_EOF$' "$RUNNER_TEMP/failures.txt" | head -c 20000; echo; echo COMPAT_EOF; } >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+  # In its own job: the one that may write issues runs nothing from a plugin.
+  issue:
+    needs: [plan, compat]
+    if: failure() && needs.compat.result == 'failure' && needs.plan.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or add to the SDK version's issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          FAILURES: ${{ needs.compat.outputs.failures }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Plugins fail on SDK $VERSION"
+          {
+            echo "Not every catalogue plugin passes its own tests, type check, build and plugin check on \`@goaldy/sdk\` $VERSION (scripts/sdk-compat.sh)."
+            echo "Nothing was changed in the plugins: each one keeps its pin until a reviewed new version moves it."
+            echo
+            echo "Each line is a plugin, its pin and the first step that failed:"
+            echo
+            echo '```'
+            printf '%s\n' "${FAILURES:-no plugin line: the run stopped before its checks, see the run}"
+            echo '```'
+            echo
+            echo "Run: $RUN_URL"
+          } > body.md
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file body.md
+          fi
